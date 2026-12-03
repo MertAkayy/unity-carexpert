@@ -101,9 +101,14 @@ Shader "CarExpert/CarSurface"
                 float outward = dot(normalize(i.normalCar), normalize(fromCenter + 1e-5));
                 float exterior = smoothstep(-0.05, 0.2, outward);
 
-                // ...and nothing inside the cabin box (dashboard, trim seen through the windows).
+                // ...and nothing inside the cabin box (dashboard, trim seen through the windows),
+                // EXCEPT surfaces facing sideways out of the car: pillars, window frames, roof rails.
                 if (_SurfCabinTest > 0.5 && all(i.uvw > _SurfCabinMin.xyz) && all(i.uvw < _SurfCabinMax.xyz))
-                    exterior = 0;
+                {
+                    float side = i.uvw.x < 0.5 ? -1.0 : 1.0;            // which side of the car this point is on
+                    float sideOut = normalize(i.normalCar).x * side;      // > 0 = facing out of that side
+                    exterior *= smoothstep(0.3, 0.5, sideOut);
+                }
                 if (exterior <= 0.001) return 0;
 
                 float3 n = normalize(i.normalWS);
