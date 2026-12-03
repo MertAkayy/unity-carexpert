@@ -31,7 +31,14 @@ namespace CarExpert.Repair
         [SerializeField] private int pixelsPerMeter = 300;
         [Tooltip("How ragged the rust edge is.")]
         [Range(0, 1)] [SerializeField] private float edgeNoise = 0.5f;
+        [Tooltip("Fixed shape seed, used when 'New Shape Every Play' is off.")]
         [SerializeField] private float seed = 3.1f;
+        [Tooltip("How much of the box the rust covers.")]
+        [Range(0.15f, 0.8f)] [SerializeField] private float coverage = 0.45f;
+        [Tooltip("Pick a new random shape (and slightly different size) every time Play starts / the rust is reset.")]
+        [SerializeField] private bool newShapeEveryPlay = true;
+
+        private float _seed, _coverage;
 
         [Header("Completion")]
         [Tooltip("Rust removal counts as complete at this fraction (the last specks are cleared automatically).")]
@@ -73,7 +80,22 @@ namespace CarExpert.Repair
         {
             if (panelRenderer == null && transform.parent != null)
                 panelRenderer = transform.parent.GetComponent<Renderer>();
+            PickShape();
             BuildMask();
+        }
+
+        private void PickShape()
+        {
+            if (newShapeEveryPlay)
+            {
+                _seed = Random.Range(0f, 1000f);
+                _coverage = Mathf.Clamp(coverage * Random.Range(0.8f, 1.2f), 0.15f, 0.8f);
+            }
+            else
+            {
+                _seed = seed;
+                _coverage = coverage;
+            }
         }
 
         private void OnEnable()
@@ -167,7 +189,22 @@ namespace CarExpert.Repair
             return true;
         }
 
-        /// <summary>Back to fully rusted.</summary>
+        /// <summary>Back to fully rusted with a brand new random shape (play mode).</summary>
+        [ContextMenu("Reset Rust (New Shape)")]
+        public void ResetRustNewShape()
+        {
+            if (_tex == null) return;
+            bool keep = newShapeEveryPlay;
+            newShapeEveryPlay = true;
+            PickShape();
+            newShapeEveryPlay = keep;
+            if (_tex != null) Destroy(_tex);
+            BuildMask();
+            if (panelRenderer != null) RendererOverlays.Remove(panelRenderer, this);
+            Attach();
+        }
+
+        /// <summary>Back to fully rusted (same shape).</summary>
         [ContextMenu("Reset Rust")]
         public void ResetRust()
         {
@@ -200,7 +237,12 @@ namespace CarExpert.Repair
             _pixels = new Color32[n];
             _areaSum = 0f;
 
+            // 1) A "corrosion field" per pixel: noise dominates, a centre bias keeps it roughly in the middle,
+            //    domain warping bends the blotches, fine specks break the edge. Values are normalised below,
+            //    so it doesn't matter how strong Unity's Perlin noise happens to be.
             float sizeX = Mathf.Abs(size.x), sizeY = Mathf.Abs(size.y);
+            var field = new float[n];
+            float lo = float.MaxValue, hi = float.MinValue;
             for (int y = 0; y < _h; y++)
             for (int x = 0; x < _w; x++)
             {
@@ -208,20 +250,35 @@ namespace CarExpert.Repair
                 float u = (x + 0.5f) / _w * 2f - 1f, v = (y + 0.5f) / _h * 2f - 1f;
                 float mx = u * sizeX * 0.5f, my = v * sizeY * 0.5f;
 
-                // Organic shape: a soft core plus layered noise, thresholded. Noise breaks the outline
-                // and leaves small rust islands and specks around the main patch.
                 float d = Mathf.Sqrt(u * u + v * v);
-                float core = 1f - d * d;
-                float noise = Fbm(mx * 7f + seed, my * 7f - seed) - 0.5f;
-                float detail = Fbm(mx * 28f - seed * 3f, my * 28f + seed) - 0.5f;
-                float value = core * 0.85f + noise * (0.6f + edgeNoise) + detail * 0.35f * edgeNoise;
-                float a = Mathf.SmoothStep(0.32f, 0.42f, value);
+                float centre = 1f - Smooth(0.2f, 1.05f, d);
+                float wx = Fbm(mx * 4f + _seed, my * 4f) - 0.5f;
+                float wy = Fbm(mx * 4f - _seed, my * 4f + 11.7f) - 0.5f;
+                float blotch = Fbm((mx + wx * 0.25f) * 9f + _seed * 2f, (my + wy * 0.25f) * 9f - _seed) - 0.5f;
+                float speck = Fbm(mx * 34f + _seed, my * 34f - _seed * 5f) - 0.5f;
 
-                // Always fade out before the box edges, so the patch never shows a straight cut.
+                // Normalise the noise to roughly -1..1 (Unity's Perlin rarely leaves ~0.3..0.7).
+                float noise = blotch * 4f + speck * 2.2f * edgeNoise;
+                float value = centre * 1.3f + noise * (0.55f + 0.45f * edgeNoise);
+
+                // Push to -inf near the box edges so the patch never touches them (no straight cuts).
                 float border = Mathf.Min(1f - Mathf.Abs(u), 1f - Mathf.Abs(v));
-                a *= Mathf.SmoothStep(0f, 0.18f, border);
+                value -= (1f - Smooth(0f, 0.2f, border)) * 4f;
 
-                _area[y * _w + x] = a;
+                field[y * _w + x] = value;
+                if (value < lo) lo = value;
+                if (value > hi) hi = value;
+            }
+
+            // 2) Cut-off chosen so rust covers ~coverage of the box: always a solid, crisp, ragged patch.
+            var sorted = (float[])field.Clone();
+            System.Array.Sort(sorted);
+            float cut = sorted[Mathf.Clamp(Mathf.RoundToInt((1f - _coverage) * (n - 1)), 0, n - 1)];
+            float soft = (hi - lo) * 0.015f + 1e-4f; // thin anti-aliased edge
+            for (int i = 0; i < n; i++)
+            {
+                float a = Smooth(cut - soft, cut + soft, field[i]);
+                _area[i] = a;
                 _areaSum += a;
             }
 
@@ -232,6 +289,16 @@ namespace CarExpert.Repair
                 filterMode = FilterMode.Bilinear,
             };
             ResetRust();
+        }
+
+        /// <summary>
+        /// Shader-style smoothstep: 0 below edge0, 1 above edge1, smooth in between.
+        /// (Unity's Mathf.SmoothStep(a, b, t) is different: it blends FROM a TO b by t.)
+        /// </summary>
+        private static float Smooth(float edge0, float edge1, float x)
+        {
+            float t = Mathf.Clamp01((x - edge0) / (edge1 - edge0));
+            return t * t * (3f - 2f * t);
         }
 
         private static float Fbm(float x, float y) =>
@@ -261,7 +328,7 @@ namespace CarExpert.Repair
                 if (d > 1f) continue;
                 int i = y * _w + x;
                 if (_area[i] <= 0.01f) continue;          // only the affected area responds
-                float f = 1f - Mathf.SmoothStep(0.5f, 1f, d);
+                float f = 1f - Smooth(0.5f, 1f, d);
 
                 if (mode == BrushMode.Sand)
                 {

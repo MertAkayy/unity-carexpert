@@ -179,7 +179,9 @@ A progress bar under the crosshair shows sanding / painting progress while you a
   It's placed at the panel's center, facing the way the Scene view camera looks.
 - Move and scale it like a decal. Its X/Y size is the patch size, and its **+Z must point into the panel** (the gizmo line shows +Z).
 - Set **Display Name** (shown in the progress bar). No color setup is needed: painting reveals the panel's own material.
-- Optional: **Edge Noise** / **Seed** shape the patch. `onRustRemoved` / `onRepaired` events and `ResetRust()` are available for game logic.
+- The rust gets a **new random shape and size every Play** (turn off **New Shape Every Play** to use the fixed **Seed**).
+  In Play mode, the component's context menu **Reset Rust (New Shape)** re-rolls it instantly. **Coverage** and **Edge Noise** shape the patch.
+- Optional: `onRustRemoved` / `onRepaired` events and `ResetRust()` are available for game logic.
 - **Tools > CarExpert > Rust Repair > Add Rust Spot To Test Sedan**: adds the demo patch to `Sedan_WashPaintTest`.
 - **Tools > CarExpert > Wash & Paint > Add Tools To Player** now adds only the missing tools, including the sander.
 
