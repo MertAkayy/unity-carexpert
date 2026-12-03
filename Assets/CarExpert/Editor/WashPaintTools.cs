@@ -101,6 +101,74 @@ namespace CarExpert.Editor
             if (go.GetComponent<CarSurface>() == null) Undo.AddComponent<CarSurface>(go);
         }
 
+        public const string PlayerRustSedanName = "Sedan_RustTest_ByPlayer";
+
+        [MenuItem("Tools/CarExpert/Rust Repair/Add Clean Rusty Sedan By The Player")]
+        private static void AddRustSedanByPlayerMenu()
+        {
+            var player = Object.FindFirstObjectByType<FirstPersonController>();
+            var cam = player != null ? player.GetComponentInChildren<Camera>() : null;
+            if (player == null || cam == null)
+            {
+                EditorUtility.DisplayDialog("CarExpert", "No player (FirstPersonController with a camera) in the open scene.", "OK");
+                return;
+            }
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabBuilder.OutputPath);
+            if (prefab == null)
+            {
+                EditorUtility.DisplayDialog("CarExpert", $"Sedan prefab not found at {SedanPrefabBuilder.OutputPath}.\nRun Tools > CarExpert > Create Sedan Prefab first.", "OK");
+                return;
+            }
+
+            var old = GameObject.Find(PlayerRustSedanName);
+            if (old != null) Undo.DestroyObjectImmediate(old);
+
+            // Find a free spot ~4.5 m from the player: in front first, then behind, left, right.
+            Physics.SyncTransforms();
+            Vector3 p = player.transform.position;
+            Vector3 fwd = Vector3.ProjectOnPlane(player.transform.forward, Vector3.up).normalized;
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            Vector3[] dirs = { fwd, -fwd, Vector3.Cross(Vector3.up, fwd), -Vector3.Cross(Vector3.up, fwd) };
+
+            Vector3 chosenDir = fwd, center = p + fwd * 4.5f;
+            Quaternion rot = Quaternion.identity;
+            foreach (var dir in dirs)
+            {
+                Vector3 c = p + dir * 4.5f;
+                // The car's right side (+X, front right door) faces back toward the player.
+                Vector3 right = -dir;
+                Quaternion r = Quaternion.LookRotation(Vector3.Cross(right, Vector3.up), Vector3.up);
+                // Car footprint ~2.2 x 5 m, checked above the ground so the floor doesn't count.
+                bool blocked = Physics.CheckBox(c + Vector3.up * 0.9f, new Vector3(1.2f, 0.6f, 2.7f), r, ~0, QueryTriggerInteraction.Ignore);
+                if (blocked) continue;
+                chosenDir = dir; center = c; rot = r;
+                break;
+            }
+            if (rot == Quaternion.identity) // nothing free: use the front anyway
+                rot = Quaternion.LookRotation(Vector3.Cross(-chosenDir, Vector3.up), Vector3.up);
+
+            var car = (GameObject)PrefabUtility.InstantiatePrefab(prefab, player.gameObject.scene);
+            car.name = PlayerRustSedanName;
+            car.transform.SetPositionAndRotation(new Vector3(center.x, 0f, center.z), rot);
+            AddRustSpot(car.transform);
+            AddCarSurface(car, 0f);
+            Undo.RegisterCreatedObjectUndo(car, "Add Rusty Sedan By Player");
+
+            // Turn the player to face the car, looking level.
+            Undo.RecordObject(player.transform, "Face Rusty Sedan");
+            player.transform.rotation = Quaternion.LookRotation(chosenDir, Vector3.up);
+            var pivot = cam.transform.parent;
+            if (pivot != null && pivot != player.transform)
+            {
+                Undo.RecordObject(pivot, "Face Rusty Sedan");
+                pivot.localRotation = Quaternion.identity;
+            }
+
+            CreateTools(player.gameObject, cam.transform); // make sure the sander and paint gun are there
+            Selection.activeGameObject = car;
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(player.gameObject.scene);
+        }
+
         [MenuItem("Tools/CarExpert/Rust Repair/Add Clean Rust Test Sedan To Scene")]
         private static void AddRustSedanMenu()
         {

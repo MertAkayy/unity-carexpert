@@ -126,7 +126,9 @@ Shader "CarExpert/RustRepair"
                 float metalA = saturate(sanded - paintA);
 
                 // Rust and metal sit side by side (never overlap): premultiplied sum.
-                c = metalLit * metalA + rustCol * lighting * rust;
+                // Rust keeps a minimum brightness so it still reads orange on panels in shade.
+                float3 rustLit = rustCol * (lighting * 0.45 + 0.8);
+                c = metalLit * metalA + rustLit * rust;
                 a = metalA + rust;
 
                 // 4. UV light: fresh paint is a repaint and glows inside the beam

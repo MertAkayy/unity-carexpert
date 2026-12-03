@@ -17,9 +17,9 @@ namespace CarExpert.Tools
         [Tooltip("Max reach: the sander has to touch the panel.")]
         [SerializeField] private float reach = 2f;
         [Tooltip("Radius of the sanding pad in metres.")]
-        [SerializeField] private float padRadius = 0.14f;
+        [SerializeField] private float padRadius = 0.11f;
         [Tooltip("Rust removed per second at the centre of the pad (1 = fully removed).")]
-        [SerializeField] private float sandRate = 3f;
+        [SerializeField] private float sandRate = 1.4f;
 
         [Header("Feel")]
         [Tooltip("Optional dust particles (played while grinding rust).")]

@@ -71,8 +71,11 @@ namespace CarExpert.Surface
         [SerializeField] private string paintableNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper";
         [Tooltip("Never painted, even if the name matches above.")]
         [SerializeField] private string notPaintableNamePattern = "Glass|Window|Wheel|Tyre|Tire|Rim|Handle|Light|Mirror|Plate|Exhaust";
-        [Tooltip("Never painted if the renderer uses a material whose name matches (glass, rubber, black trim...).")]
-        [SerializeField] private string notPaintableMaterialPattern = "Glass|Tyre|Tire|Wheel|Rubber|Light|Black|Chrome";
+        [Tooltip("Never painted if the renderer uses a material whose name matches (glass, rubber, lights...).")]
+        [SerializeField] private string notPaintableMaterialPattern = "Glass|Tyre|Tire|Rubber|Light|Chrome";
+        [Tooltip("The car root's own mesh (exterior trim: pillars, window frames, lower bumper, wheel-arch trim) can be painted " +
+                 "and is never hidden by the cabin box.")]
+        [SerializeField] private bool paintRootTrim = true;
 
         private const float DecayInterval = 0.25f;
 
@@ -126,7 +129,10 @@ namespace CarExpert.Surface
         private float _decayTimer;
         private bool _ready;
 
-        public bool IsReady => _ready;
+        public bool IsReady => Live;
+
+        // Static refs are cleared if scripts recompile during Play; reload them instead of throwing.
+        private bool Live => _ready && _state != null && (_compute != null || LoadShared());
 
         private void Awake()
         {
@@ -157,7 +163,7 @@ namespace CarExpert.Surface
 
         private void Update()
         {
-            if (!_ready) return;
+            if (!Live) return;
             _decayTimer += Time.deltaTime;
             if (_decayTimer < DecayInterval) return;
 
@@ -178,14 +184,14 @@ namespace CarExpert.Surface
         /// <summary>Applies a spray where a ray hit the car. Call every frame while spraying.</summary>
         public void Spray(RaycastHit hit, in SurfaceBrush brush, float deltaTime)
         {
-            if (!_ready) return;
+            if (!Live) return;
             ApplyAt(hit.collider.transform, hit.point, brush, deltaTime);
         }
 
         /// <summary>Applies a brush at a world point on one of this car's parts (e.g. sanding cleans dirt).</summary>
         public void ApplyAt(Transform part, Vector3 worldPoint, in SurfaceBrush brush, float deltaTime)
         {
-            if (!_ready) return;
+            if (!Live) return;
             ApplyBrush(ToClosedCarLocal(part, worldPoint), brush, deltaTime);
         }
 
@@ -365,9 +371,11 @@ namespace CarExpert.Surface
 
             foreach (var r in _renderers)
             {
-                bool canPaint = paintable.IsMatch(r.name)
-                                && (notPaintable == null || !notPaintable.IsMatch(r.name))
-                                && !UsesMaterial(r, notPaintableMat);
+                bool isRootTrim = paintRootTrim && r.transform == transform;
+                bool canPaint = isRootTrim
+                                || (paintable.IsMatch(r.name)
+                                    && (notPaintable == null || !notPaintable.IsMatch(r.name))
+                                    && !UsesMaterial(r, notPaintableMat));
 
                 var block = new MaterialPropertyBlock();
                 block.SetTexture(SurfStateId, _state);
@@ -379,7 +387,7 @@ namespace CarExpert.Surface
                 block.SetVector(CellsId, new Vector4(_size.x, _size.y, _size.z, 0));
                 block.SetMatrix(ObjToCarId, _closedPose[r.transform]);
                 block.SetVector(VolSizeShaderId, _volSize);
-                bool cabinTest = _hasCabin && !cabinExempt.IsMatch(r.name);
+                bool cabinTest = _hasCabin && !isRootTrim && !cabinExempt.IsMatch(r.name);
                 block.SetFloat(CabinTestId, cabinTest ? 1f : 0f);
                 block.SetVector(CabinMinId, _cabinMinUvw);
                 block.SetVector(CabinMaxId, _cabinMaxUvw);
