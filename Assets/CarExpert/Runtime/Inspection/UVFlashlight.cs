@@ -20,6 +20,10 @@ namespace CarExpert.Inspection
 
         [SerializeField] private UVInspectionSettings settings = new();
 
+        [Tooltip("Shine the beam from the centre of the camera straight ahead, so it is always centred on the " +
+                 "crosshair. The flashlight model stays where it is held; only the light moves.")]
+        [SerializeField] private bool centerBeamOnCamera = true;
+
         [Header("HUD")]
         [SerializeField] private bool showHud = true;
 
@@ -37,6 +41,17 @@ namespace CarExpert.Inspection
             if (beam == null) beam = GetComponentInChildren<Light>(true);
             if (beam != null && beam.type != LightType.Spot)
                 Debug.LogWarning("[CarExpert] UVFlashlight beam should be a Spot Light.", this);
+
+            if (centerBeamOnCamera && beam != null)
+            {
+                var cam = GetComponentInParent<Camera>();
+                if (cam != null)
+                {
+                    beam.transform.SetParent(cam.transform, false);
+                    beam.transform.localPosition = Vector3.zero;
+                    beam.transform.localRotation = Quaternion.identity;
+                }
+            }
         }
 
         private void OnEnable() => SetOn(startOn);
