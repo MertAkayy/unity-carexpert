@@ -37,6 +37,9 @@ Shader "CarExpert/CarSurface"
             float4 _SurfCells;
             float4x4 _SurfObjToCar;  // object -> car-local (closed pose), for normals
             float4 _SurfVolSize;     // car-local size of the volume (xyz)
+            float  _SurfCabinTest;   // 1 = this renderer contains cabin interior (body shell)
+            float4 _SurfCabinMin;    // cabin box, volume uvw space
+            float4 _SurfCabinMax;
 
             // UV flashlight globals (set by UVFlashlight, shared with CarExpertUVFluorescence)
             float4 _CE_UVLightPos;      // xyz pos, w = 1 when on
@@ -97,6 +100,10 @@ Shader "CarExpert/CarSurface"
                 float3 fromCenter = (i.uvw - 0.5) * 4.0 / max(_SurfVolSize.xyz, 1e-3); // ellipsoid gradient
                 float outward = dot(normalize(i.normalCar), normalize(fromCenter + 1e-5));
                 float exterior = smoothstep(-0.05, 0.2, outward);
+
+                // ...and nothing inside the cabin box (dashboard, trim seen through the windows).
+                if (_SurfCabinTest > 0.5 && all(i.uvw > _SurfCabinMin.xyz) && all(i.uvw < _SurfCabinMax.xyz))
+                    exterior = 0;
                 if (exterior <= 0.001) return 0;
 
                 float3 n = normalize(i.normalWS);
