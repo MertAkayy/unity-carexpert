@@ -50,6 +50,18 @@ namespace CarExpert.Surface
         [Tooltip("Seconds for untouched foam to settle away on its own (0 = never).")]
         [SerializeField] private float foamSettleTime = 90f;
 
+        [Header("Interior")]
+        [Tooltip("Never show paint / dirt / foam inside the cabin (dashboard, interior trim seen through the windows). " +
+                 "The cabin box is worked out from the window glass.")]
+        [SerializeField] private bool hideCabinInterior = true;
+        [Tooltip("Window renderers (by name) that define the cabin box.")]
+        [SerializeField] private string glassNamePattern = "Glass|Window";
+        [Tooltip("Exterior parts (by name) that are never hidden by the cabin box: glass and outer panels. " +
+                 "Everything else (body shell, interior mirror...) is hidden where it lies inside the cabin.")]
+        [SerializeField] private string cabinExemptNamePattern = "Glass|Window|Bonnet|Boot|Hood|Door|Fender|Bumper|Light|Wheel|Tyre|Plate|Exhaust";
+        [Tooltip("Metres the cabin box is pulled in from the windows, so exterior surfaces next to the glass stay visible.")]
+        [SerializeField] private float cabinInset = 0.04f;
+
         [Header("Renderers")]
         [Tooltip("Renderers (by GameObject name, regex) that get dirt/foam/water. The root renderer is always included.")]
         [SerializeField] private string surfaceNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper|Glass|Light|Wheel|Tyre|Number_Plate|Mirror";
@@ -98,10 +110,15 @@ namespace CarExpert.Surface
         private static readonly int CellsId = Shader.PropertyToID("_SurfCells");
         private static readonly int ObjToCarId = Shader.PropertyToID("_SurfObjToCar");
         private static readonly int VolSizeShaderId = Shader.PropertyToID("_SurfVolSize");
+        private static readonly int CabinMinId = Shader.PropertyToID("_SurfCabinMin");
+        private static readonly int CabinMaxId = Shader.PropertyToID("_SurfCabinMax");
+        private static readonly int CabinTestId = Shader.PropertyToID("_SurfCabinTest");
 
         private RenderTexture _state, _paint;
         private Vector3Int _size;
         private Vector3 _volMin, _volSize;
+        private Vector3 _cabinMinUvw, _cabinMaxUvw;
+        private bool _hasCabin;
         private readonly List<Renderer> _renderers = new();
         private readonly List<MaterialPropertyBlock> _blocks = new();
         // Transform -> (its object space -> car-local space, captured in the closed pose)
@@ -125,6 +142,7 @@ namespace CarExpert.Surface
             if (_renderers.Count == 0) { enabled = false; return; }
 
             CreateVolume();
+            ComputeCabin();
             ResetSurface();
             AttachOverlay();
             _ready = true;
@@ -283,8 +301,60 @@ namespace CarExpert.Surface
             return rt;
         }
 
+        /// <summary>
+        /// Cabin box (car-local, closed pose) from the window glass: x/z span of the windows, from below the
+        /// floor up to the top of the glass, pulled in by cabinInset. Stored in volume uvw space for the shader.
+        /// </summary>
+        private void ComputeCabin()
+        {
+            _hasCabin = false;
+            if (!hideCabinInterior || string.IsNullOrEmpty(glassNamePattern)) return;
+
+            var glass = new Regex(glassNamePattern, RegexOptions.IgnoreCase);
+            bool any = false;
+            var box = new Bounds();
+            foreach (var r in _renderers)
+            {
+                if (!glass.IsMatch(r.name) || !LocalBounds(r, out var b)) continue;
+                if (!any) { box = b; any = true; }
+                else box.Encapsulate(b);
+            }
+            if (!any) return;
+
+            float inset = cabinInset / Mathf.Max(1e-4f, transform.lossyScale.x);
+            var min = new Vector3(box.min.x + inset, _volMin.y - 1f, box.min.z + inset);
+            var max = new Vector3(box.max.x - inset, box.max.y - inset, box.max.z - inset);
+            if (min.x >= max.x || min.z >= max.z) return;
+
+            _cabinMinUvw = new Vector3((min.x - _volMin.x) / _volSize.x, (min.y - _volMin.y) / _volSize.y, (min.z - _volMin.z) / _volSize.z);
+            _cabinMaxUvw = new Vector3((max.x - _volMin.x) / _volSize.x, (max.y - _volMin.y) / _volSize.y, (max.z - _volMin.z) / _volSize.z);
+            _hasCabin = true;
+        }
+
+        /// <summary>A renderer's mesh bounds in car-local space (closed pose).</summary>
+        private bool LocalBounds(Renderer r, out Bounds bounds)
+        {
+            bounds = default;
+            Mesh mesh = null;
+            if (r is SkinnedMeshRenderer smr) mesh = smr.sharedMesh;
+            else if (r.TryGetComponent<MeshFilter>(out var mf)) mesh = mf.sharedMesh;
+            if (mesh == null || !_closedPose.TryGetValue(r.transform, out var m)) return false;
+
+            var mb = mesh.bounds;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = mb.center + Vector3.Scale(mb.extents, new Vector3(
+                    (i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var p = m.MultiplyPoint3x4(corner);
+                if (i == 0) bounds = new Bounds(p, Vector3.zero);
+                else bounds.Encapsulate(p);
+            }
+            return true;
+        }
+
         private void AttachOverlay()
         {
+            var cabinExempt = new Regex(string.IsNullOrEmpty(cabinExemptNamePattern) ? "$^" : cabinExemptNamePattern, RegexOptions.IgnoreCase);
             var paintable = new Regex(paintableNamePattern, RegexOptions.IgnoreCase);
             var notPaintable = string.IsNullOrEmpty(notPaintableNamePattern) ? null : new Regex(notPaintableNamePattern, RegexOptions.IgnoreCase);
             var notPaintableMat = string.IsNullOrEmpty(notPaintableMaterialPattern) ? null : new Regex(notPaintableMaterialPattern, RegexOptions.IgnoreCase);
@@ -309,6 +379,10 @@ namespace CarExpert.Surface
                 block.SetVector(CellsId, new Vector4(_size.x, _size.y, _size.z, 0));
                 block.SetMatrix(ObjToCarId, _closedPose[r.transform]);
                 block.SetVector(VolSizeShaderId, _volSize);
+                bool cabinTest = _hasCabin && !cabinExempt.IsMatch(r.name);
+                block.SetFloat(CabinTestId, cabinTest ? 1f : 0f);
+                block.SetVector(CabinMinId, _cabinMinUvw);
+                block.SetVector(CabinMaxId, _cabinMaxUvw);
                 _blocks.Add(block);
 
                 RendererOverlays.Add(r, this, _overlay, block);
