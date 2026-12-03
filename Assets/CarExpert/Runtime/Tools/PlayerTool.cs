@@ -32,5 +32,8 @@ namespace CarExpert.Tools
 
         /// <summary>Extra HUD line for the equipped tool (mode, colour...). Drawn by the toolbelt.</summary>
         public virtual void DrawHud(Rect area) { }
+
+        /// <summary>Optional HUD near the crosshair (e.g. a progress bar). Drawn by the toolbelt.</summary>
+        public virtual void DrawCenterHud(float cx, float cy) { }
     }
 }

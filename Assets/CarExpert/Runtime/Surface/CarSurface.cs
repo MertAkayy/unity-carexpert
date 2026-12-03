@@ -161,8 +161,14 @@ namespace CarExpert.Surface
         public void Spray(RaycastHit hit, in SurfaceBrush brush, float deltaTime)
         {
             if (!_ready) return;
-            Vector3 center = ToClosedCarLocal(hit.collider.transform, hit.point);
-            ApplyBrush(center, brush, deltaTime);
+            ApplyAt(hit.collider.transform, hit.point, brush, deltaTime);
+        }
+
+        /// <summary>Applies a brush at a world point on one of this car's parts (e.g. sanding cleans dirt).</summary>
+        public void ApplyAt(Transform part, Vector3 worldPoint, in SurfaceBrush brush, float deltaTime)
+        {
+            if (!_ready) return;
+            ApplyBrush(ToClosedCarLocal(part, worldPoint), brush, deltaTime);
         }
 
         /// <summary>Back to the start state: dirty, no foam, dry, no sprayed paint.</summary>

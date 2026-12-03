@@ -1,3 +1,4 @@
+using CarExpert.Repair;
 using CarExpert.Surface;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -58,6 +59,32 @@ namespace CarExpert.Tools
                 PaintAdd = paintRate,
                 PaintColor = Current.color,
             };
+        }
+
+        /// <summary>
+        /// Rust repair spots take priority: a sanded spot gets the original body colour; a spot that is
+        /// still rusty can't be painted yet. Everywhere else the gun paints the car normally.
+        /// </summary>
+        protected override void OnSprayHit(RaycastHit hit, SurfaceBrush brush, float deltaTime)
+        {
+            var spot = RustRepairSpot.Find(hit);
+            if (spot != null && spot.CurrentStage != RustRepairSpot.Stage.Repaired)
+            {
+                if (spot.CanPaint) spot.Paint(hit.point, brush.RadiusMeters, paintRate, deltaTime);
+                return;
+            }
+            base.OnSprayHit(hit, brush, deltaTime);
+        }
+
+        public override void DrawCenterHud(float cx, float cy)
+        {
+            if (!HasAim) return;
+            var spot = RustRepairSpot.Find(AimHit);
+            if (spot == null) return;
+            if (spot.CurrentStage == RustRepairSpot.Stage.Rusty)
+                RustRepairSpot.DrawBar(cx, cy, $"{spot.DisplayName}: sand the rust off first", spot.SandProgress, new Color(0.85f, 0.45f, 0.15f));
+            else
+                spot.DrawProgressHud(cx, cy);
         }
 
         public override void DrawHud(Rect area)
