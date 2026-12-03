@@ -47,7 +47,6 @@ Shader "CarExpert/UVFluorescence"
             float4 _CE_UVLightParams;
             half4  _CE_UVRepaintColor;
             half4  _CE_UVFillerColor;
-
             // per renderer (property block)
             float _RepaintFull;
             float _RepaintLocal;
@@ -141,10 +140,10 @@ Shader "CarExpert/UVFluorescence"
                 if (_UseFillerTex > 0.5) fillerMask = max(fillerMask, SAMPLE_TEXTURE2D(_FillerMaskTex, sampler_FillerMaskTex, i.uv).r);
 
                 float repaint = max(_RepaintFull, _RepaintLocal * localMask);
-                float filler = _Filler * fillerMask;
 
+                // Filler shows its own colour: inside a filler area it replaces the repaint glow instead of mixing with it.
                 float mottling = lerp(0.8, 1.0, Noise(i.positionOS * 18.0));
-                half3 glow = _CE_UVRepaintColor.rgb * repaint + _CE_UVFillerColor.rgb * filler;
+                half3 glow = lerp(_CE_UVRepaintColor.rgb * repaint, _CE_UVFillerColor.rgb * _Filler, fillerMask * step(1e-4, _Filler));
                 return half4(glow * beam * mottling, 1);
             }
             ENDHLSL

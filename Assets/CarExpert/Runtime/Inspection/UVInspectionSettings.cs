@@ -9,8 +9,8 @@ namespace CarExpert.Inspection
     {
         [Tooltip("Glow colour of repainted areas (local and full repaint).")]
         [ColorUsage(false, true)] public Color repaintColor = new(0.55f, 0.25f, 1f);
-        [Tooltip("Glow colour of body filler (putty). Brighter / bluer so it stands out from repaint.")]
-        [ColorUsage(false, true)] public Color fillerColor = new(0.35f, 0.6f, 1f);
+        [Tooltip("Glow colour of body filler (putty). A different hue from repaint so the two are easy to tell apart.")]
+        [ColorUsage(false, true)] public Color fillerColor = new(0.6f, 0.95f, 1f);
 
         [Header("Relative fluorescence (factory paint = 0)")]
         [Min(0)] public float localRepaint = 0.45f;

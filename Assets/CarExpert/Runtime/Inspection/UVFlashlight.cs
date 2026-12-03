@@ -28,7 +28,6 @@ namespace CarExpert.Inspection
         private static readonly int LightParamsId = Shader.PropertyToID("_CE_UVLightParams");
         private static readonly int RepaintColorId = Shader.PropertyToID("_CE_UVRepaintColor");
         private static readonly int FillerColorId = Shader.PropertyToID("_CE_UVFillerColor");
-
         public bool IsOn { get; private set; }
         public UVInspectionSettings Settings => settings;
         public Light Beam => beam;
