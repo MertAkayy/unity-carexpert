@@ -19,17 +19,37 @@ namespace CarExpert.Tools
             public PaintColor(string name, Color color) { this.name = name; this.color = color; }
         }
 
-        [Header("Paint")]
-        [SerializeField] private PaintColor[] palette =
+        /// <summary>
+        /// Built-in palette (20). The first entry is the Polygon sedan's factory colour (its body texture is a flat
+        /// rgb(53, 56, 60)), so a panel can be resprayed back to original.
+        /// </summary>
+        public static readonly PaintColor[] DefaultPalette =
         {
-            new("Red", new Color(0.7f, 0.06f, 0.05f)),
-            new("Blue", new Color(0.05f, 0.18f, 0.6f)),
-            new("White", new Color(0.92f, 0.92f, 0.9f)),
-            new("Black", new Color(0.04f, 0.04f, 0.045f)),
-            new("Yellow", new Color(0.95f, 0.7f, 0.05f)),
-            new("Green", new Color(0.08f, 0.45f, 0.15f)),
+            new("Factory Charcoal", new Color(53f / 255f, 56f / 255f, 60f / 255f)),
+            new("Jet Black", new Color(0.03f, 0.03f, 0.035f)),
+            new("Pure White", new Color(0.93f, 0.93f, 0.92f)),
+            new("Pearl White", new Color(0.88f, 0.86f, 0.80f)),
             new("Silver", new Color(0.62f, 0.64f, 0.66f)),
+            new("Gunmetal", new Color(0.33f, 0.35f, 0.38f)),
+            new("Racing Red", new Color(0.75f, 0.06f, 0.05f)),
+            new("Burgundy", new Color(0.38f, 0.04f, 0.08f)),
+            new("Orange", new Color(0.95f, 0.42f, 0.05f)),
+            new("Sunflower Yellow", new Color(0.96f, 0.76f, 0.08f)),
+            new("Lime Green", new Color(0.48f, 0.80f, 0.12f)),
+            new("Racing Green", new Color(0.03f, 0.24f, 0.13f)),
+            new("Teal", new Color(0.00f, 0.45f, 0.47f)),
+            new("Sky Blue", new Color(0.35f, 0.62f, 0.90f)),
+            new("Royal Blue", new Color(0.07f, 0.22f, 0.68f)),
+            new("Navy", new Color(0.04f, 0.08f, 0.25f)),
+            new("Purple", new Color(0.38f, 0.15f, 0.60f)),
+            new("Pink", new Color(0.92f, 0.45f, 0.62f)),
+            new("Beige", new Color(0.78f, 0.70f, 0.55f)),
+            new("Brown", new Color(0.36f, 0.22f, 0.12f)),
         };
+
+        [Header("Paint")]
+        [Tooltip("Leave empty to use the built-in 20-colour palette (Factory Charcoal first). Fill it to use your own colours instead.")]
+        [SerializeField] private PaintColor[] customPalette = System.Array.Empty<PaintColor>();
         [SerializeField] private Key nextColorKey = Key.R;
         [Tooltip("Spray radius in metres at the nozzle (grows with distance).")]
         [SerializeField] private float radius = 0.25f;
@@ -38,15 +58,33 @@ namespace CarExpert.Tools
 
         private int _index;
 
-        public PaintColor Current => palette.Length > 0 ? palette[_index] : new PaintColor("Red", Color.red);
+        private PaintColor[] Palette => customPalette != null && customPalette.Length > 0 ? customPalette : DefaultPalette;
+        public PaintColor Current => Palette[Mathf.Clamp(_index, 0, Palette.Length - 1)];
 
         private void Reset() => SpreadPerMeter = 0.08f;
 
         protected override void Update()
         {
-            var keyboard = Keyboard.current;
-            if (IsEquipped && keyboard != null && keyboard[nextColorKey].wasPressedThisFrame && palette.Length > 0)
-                _index = (_index + 1) % palette.Length;
+            if (IsEquipped)
+            {
+                // R = next, Shift+R = previous, mouse wheel = scroll through the colours.
+                int step = 0;
+                var keyboard = Keyboard.current;
+                if (keyboard != null && keyboard[nextColorKey].wasPressedThisFrame)
+                    step = keyboard.shiftKey.isPressed ? -1 : 1;
+                var mouse = Mouse.current;
+                if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
+                {
+                    float wheel = mouse.scroll.ReadValue().y;
+                    if (wheel > 0.01f) step = -1;
+                    else if (wheel < -0.01f) step = 1;
+                }
+                if (step != 0)
+                {
+                    int n = Palette.Length;
+                    _index = ((_index + step) % n + n) % n;
+                }
+            }
             base.Update();
         }
 
@@ -94,7 +132,7 @@ namespace CarExpert.Tools
             GUI.DrawTexture(new Rect(area.x, area.y + 4f, 16f, 16f), Texture2D.whiteTexture);
             GUI.color = prev;
             GUI.Label(new Rect(area.x + 22f, area.y, area.width - 22f, area.height),
-                $"Color: {Current.name}   [{nextColorKey}] next color   [LMB] spray");
+                $"Color: {Current.name} ({_index + 1}/{Palette.Length})   [{nextColorKey} / Shift+{nextColorKey} / wheel] change color   [LMB] spray");
         }
     }
 }
