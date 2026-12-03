@@ -53,24 +53,25 @@ namespace CarExpert.Tools
 
             var brush = GetBrush(out var particleColor);
             SetParticles(IsSpraying, particleColor);
-            if (!IsSpraying || aimCamera == null) return;
 
-            var t = aimCamera.transform;
-            int count = Physics.RaycastNonAlloc(new Ray(t.position, t.forward), _hits, range, ~0, QueryTriggerInteraction.Ignore);
-            int best = -1;
-            for (int i = 0; i < count; i++)
-            {
-                if (_hits[i].collider.transform.IsChildOf(transform.root)) continue; // ignore the player
-                if (best < 0 || _hits[i].distance < _hits[best].distance) best = i;
-            }
-            if (best < 0) return;
-
-            var hit = _hits[best];
-            var surface = CarSurface.FromCollider(hit.collider);
-            if (surface == null) return;
+            // Aim every frame (also when not spraying) so tools can show progress for what they point at.
+            HasAim = PlayerAim.Raycast(aimCamera, transform.root, range, _hits, out var hit);
+            AimHit = hit;
+            if (!IsSpraying || !HasAim) return;
 
             brush.RadiusMeters += spreadPerMeter * hit.distance;
-            surface.Spray(hit, brush, Time.deltaTime);
+            OnSprayHit(hit, brush, Time.deltaTime);
+        }
+
+        /// <summary>Whether the crosshair is on something within range (see <see cref="AimHit"/>).</summary>
+        protected bool HasAim { get; private set; }
+        protected RaycastHit AimHit { get; private set; }
+
+        /// <summary>Called every frame while spraying something. Default: spray the car's surface.</summary>
+        protected virtual void OnSprayHit(RaycastHit hit, SurfaceBrush brush, float deltaTime)
+        {
+            var surface = CarSurface.FromCollider(hit.collider);
+            if (surface != null) surface.Spray(hit, brush, deltaTime);
         }
 
         private void SetParticles(bool on, Color color)

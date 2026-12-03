@@ -1,0 +1,135 @@
+using CarExpert.Repair;
+using CarExpert.Surface;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace CarExpert.Tools
+{
+    /// <summary>
+    /// Orbital sander. Hold left mouse on a rusted area (close up) to grind the rust off; the sander
+    /// moves onto the contact point and vibrates while working. Only rust repair spots respond.
+    /// </summary>
+    public class OrbitalSander : PlayerTool
+    {
+        [Header("Sanding")]
+        [Tooltip("Camera whose crosshair aims the sander. Empty = the camera this tool is parented to.")]
+        [SerializeField] private Camera aimCamera;
+        [Tooltip("Max reach: the sander has to touch the panel.")]
+        [SerializeField] private float reach = 2f;
+        [Tooltip("Radius of the sanding pad in metres.")]
+        [SerializeField] private float padRadius = 0.14f;
+        [Tooltip("Rust removed per second at the centre of the pad (1 = fully removed).")]
+        [SerializeField] private float sandRate = 3f;
+
+        [Header("Feel")]
+        [Tooltip("Optional dust particles (played while grinding rust).")]
+        [SerializeField] private ParticleSystem dust;
+        [SerializeField] private float vibration = 0.004f;
+        [Tooltip("How fast the sander moves between hand and panel.")]
+        [SerializeField] private float followSpeed = 18f;
+
+        private readonly RaycastHit[] _hits = new RaycastHit[8];
+        private Vector3 _restLocalPos;
+        private Quaternion _restLocalRot;
+        private bool _hasAim;
+        private RaycastHit _aim;
+
+        public bool IsSanding { get; private set; }
+
+        protected override void Awake()
+        {
+            base.Awake();
+            if (aimCamera == null) aimCamera = GetComponentInParent<Camera>();
+            _restLocalPos = transform.localPosition;
+            _restLocalRot = transform.localRotation;
+            SetDust(false);
+        }
+
+        protected override void OnEquipChanged(bool equipped)
+        {
+            if (equipped) return;
+            IsSanding = false;
+            SetDust(false);
+            transform.localPosition = _restLocalPos;
+            transform.localRotation = _restLocalRot;
+        }
+
+        private void Update()
+        {
+            if (!IsEquipped) return;
+
+            _hasAim = PlayerAim.Raycast(aimCamera, transform.root, reach, _hits, out _aim);
+            var mouse = Mouse.current;
+            bool held = mouse != null && mouse.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked;
+
+            bool grinding = false;
+            if (held && _hasAim)
+            {
+                var spot = RustRepairSpot.Find(_aim);
+                if (spot != null)
+                {
+                    grinding = spot.Sand(_aim.point, padRadius, sandRate, Time.deltaTime);
+
+                    // Sanding also takes the dirt off around the pad.
+                    var surface = CarSurface.FromCollider(_aim.collider);
+                    if (surface != null)
+                        surface.ApplyAt(_aim.collider.transform, _aim.point,
+                            new SurfaceBrush { RadiusMeters = padRadius * 1.3f, DirtRemove = 3f }, Time.deltaTime);
+                }
+            }
+            IsSanding = held && _hasAim;
+            SetDust(grinding);
+            MoveModel();
+        }
+
+        /// <summary>Pad on the panel at the contact point while sanding; back in the hand otherwise.</summary>
+        private void MoveModel()
+        {
+            Vector3 targetPos;
+            Quaternion targetRot;
+            var parent = transform.parent;
+
+            if (IsSanding && parent != null)
+            {
+                // Tool's local -Y is the pad face: press it onto the surface.
+                Vector3 worldPos = _aim.point + _aim.normal * 0.035f; // pad face sits on the panel
+                Vector3 forward = Vector3.ProjectOnPlane(aimCamera.transform.up, _aim.normal);
+                if (forward.sqrMagnitude < 1e-4f) forward = Vector3.ProjectOnPlane(aimCamera.transform.forward, _aim.normal);
+                if (forward.sqrMagnitude < 1e-4f) forward = Vector3.Cross(_aim.normal, Vector3.right);
+                Quaternion worldRot = Quaternion.LookRotation(forward.normalized, _aim.normal);
+                worldPos += Random.insideUnitSphere * vibration;
+                targetPos = parent.InverseTransformPoint(worldPos);
+                targetRot = Quaternion.Inverse(parent.rotation) * worldRot;
+            }
+            else
+            {
+                targetPos = _restLocalPos;
+                targetRot = _restLocalRot;
+            }
+
+            float t = 1f - Mathf.Exp(-followSpeed * Time.deltaTime);
+            transform.localPosition = Vector3.Lerp(transform.localPosition, targetPos, t);
+            transform.localRotation = Quaternion.Slerp(transform.localRotation, targetRot, t);
+        }
+
+        private void SetDust(bool on)
+        {
+            if (dust == null) return;
+            var emission = dust.emission;
+            emission.enabled = on;
+            if (on && !dust.isPlaying) dust.Play();
+        }
+
+        public override void DrawHud(Rect area)
+        {
+            GUI.Label(area, "Hold [LMB] on the rust, up close. Sand it to bare metal, then paint it.");
+        }
+
+        public override void DrawCenterHud(float cx, float cy)
+        {
+            if (!_hasAim) return;
+            var spot = RustRepairSpot.Find(_aim);
+            if (spot != null) spot.DrawProgressHud(cx, cy);
+        }
+    }
+}

@@ -49,9 +49,12 @@ namespace CarExpert.Editor
             {
                 var car = (GameObject)PrefabUtility.InstantiatePrefab(sedan);
                 car.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                WashPaintTools.AddCarSurface(car, 0f); // clean, but paintable
 
-                // Second, independent sedan (starts dirty) for testing the paint gun and washer.
+                // Second sedan (starts dirty) for the paint gun and washer.
                 WashPaintTools.CreateTestSedan();
+                // Third, clean sedan with a rusty door for sand -> bare metal -> paint.
+                WashPaintTools.CreateRustTestSedan();
             }
             else
             {

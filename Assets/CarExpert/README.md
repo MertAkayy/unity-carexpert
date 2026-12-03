@@ -20,7 +20,7 @@ on the older scripts in `Assets/Scripts`.
 | C / Left Ctrl | Crouch (hold) |
 | E | Interact with the highlighted object |
 | F | UV flashlight on / off |
-| 1 / 2 / 3 | Hands / Paint Gun / Washer |
+| 1 / 2 / 3 / 4 | Hands / Paint Gun / Washer / Orbital Sander |
 | Left mouse (hold) | Spray with the equipped tool |
 | R | Paint gun: next color |
 | Q / Right mouse | Washer: switch Foam / Water |
@@ -45,6 +45,7 @@ on the older scripts in `Assets/Scripts`.
 | `Resources/CarExpertUVFluorescence.shader` | Additive fluorescence overlay (URP). |
 | `Surface/CarSurface` + `Resources/CarSurfaceBrush.compute` + `Resources/CarExpertCarSurface.shader` | Per-car dirt / foam / wetness / sprayed paint. |
 | `Tools/PlayerToolbelt`, `SprayTool`, `PaintSprayGun`, `CarWasher` | Number-key toolbelt and the spray tools. |
+| `Tools/OrbitalSander`, `Repair/RustRepairSpot`, `Resources/CarExpertRustRepair.shader` | Rust repair: sand → bare metal → paint. |
 
 ## UV paint inspection
 
@@ -126,7 +127,9 @@ public class Horn : Interactable
 ## Paint gun and car washer
 
 The demo scene has a second sedan, **Sedan_WashPaintTest**, to the right of the first one. It starts dirty.
-Only cars with a **Car Surface** component react to the tools. Each car keeps its own state, so the UV demo sedan stays clean.
+Only cars with a **Car Surface** component react to the paint gun and washer. Each car keeps its own state.
+In the demo scene every sedan has one: the wash test sedan starts dirty, the others start clean (**Start Dirt** = 0) but can be painted.
+For an existing scene, **Tools > CarExpert > Wash & Paint > Make All Sedans Paintable (Clean)** adds a clean Car Surface to every sedan that lacks one.
 
 - **Paint Gun (2)**: hold LMB to spray; paint builds up the longer you hold. **R** cycles colors. Only body panels take paint (not glass, lights or tyres), and fresh paint covers dirt.
 - **Washer (3)**: **Q** or RMB switches mode.
@@ -153,6 +156,36 @@ Only cars with a **Car Surface** component react to the tools. Each car keeps it
 - `carSurface.ResetSurface()` (or the component's context menu) makes the car dirty again and removes sprayed paint.
 
 Notes: needs compute shader support (any DX11+ GPU). Thin panels share cells, so the inside of a door gets the same paint or dirt as its outside.
+
+## Rust repair
+
+Loop: **rusty panel → sand (4) → bare metal → paint (2) → repaired**.
+
+Test car: **Sedan_RustRepairTest**, a clean sedan (no dirt) left of the UV demo sedan, with rust on its **front right door**.
+Add it to the open scene with **Tools > CarExpert > Rust Repair > Add Clean Rust Test Sedan To Scene**, which also gives
+the player any missing tools. **Build Demo Scene** includes it.
+
+1. Equip the **Orbital Sander (4)**, go up close and hold **LMB** on the rust. The sander moves onto the contact point.
+   Rust fades gradually under the pad and reveals bare metal with sanding swirls. Only the rusty area responds.
+2. When the rust is gone (bar reaches 100%), equip the **Paint Gun (2)** and spray the bare metal.
+   Painting restores the panel's own original finish (an exact color match, whatever gun color is selected), and the metal disappears.
+   Until the rust is gone the gun does nothing there.
+3. Full coverage = **repaired**. Under the UV light the fresh paint glows like any repaint.
+
+A progress bar under the crosshair shows sanding / painting progress while you aim at the patch.
+
+### Adding rust to another panel
+- Select the panel (the GameObject with the MeshRenderer), then right-click → **CarExpert → Add Rust Repair Spot**.
+  It's placed at the panel's center, facing the way the Scene view camera looks.
+- Move and scale it like a decal. Its X/Y size is the patch size, and its **+Z must point into the panel** (the gizmo line shows +Z).
+- Set **Display Name** (shown in the progress bar). No color setup is needed: painting reveals the panel's own material.
+- Optional: **Edge Noise** / **Seed** shape the patch. `onRustRemoved` / `onRepaired` events and `ResetRust()` are available for game logic.
+- **Tools > CarExpert > Rust Repair > Add Rust Spot To Test Sedan**: adds the demo patch to `Sedan_WashPaintTest`.
+- **Tools > CarExpert > Wash & Paint > Add Tools To Player** now adds only the missing tools, including the sander.
+
+How it works: each spot keeps a small mask texture (rust left / paint / area, ~300 px per meter) on the CPU,
+so progress is exact. A shared overlay (`CarExpert/RustRepair`) projects it onto the panel like a decal, only on faces
+looking out of the panel. The panel's own material is never changed.
 
 ## Notes
 - Highlighting and UV glow add extra materials to a renderer while active. On meshes with

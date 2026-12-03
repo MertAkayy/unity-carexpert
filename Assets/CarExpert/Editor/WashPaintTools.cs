@@ -1,4 +1,5 @@
 using CarExpert.Player;
+using CarExpert.Repair;
 using CarExpert.Surface;
 using CarExpert.Tools;
 using UnityEditor;
@@ -16,6 +17,8 @@ namespace CarExpert.Editor
     {
         public const string TestSedanName = "Sedan_WashPaintTest";
         public static readonly Vector3 TestSedanPosition = new(5.5f, 0f, 0f);
+        public const string RustSedanName = "Sedan_RustRepairTest";
+        public static readonly Vector3 RustSedanPosition = new(-5.5f, 0f, 0f);
 
         // ------------------------------------------------------------------ menus
 
@@ -29,12 +32,12 @@ namespace CarExpert.Editor
                 EditorUtility.DisplayDialog("CarExpert", "No player (FirstPersonController with a camera) in the open scene.", "OK");
                 return;
             }
-            if (player.GetComponentInChildren<PlayerTool>(true) != null)
+            int added = CreateTools(player.gameObject, cam.transform);
+            if (added == 0)
             {
-                EditorUtility.DisplayDialog("CarExpert", "The player already has tools.", "OK");
+                EditorUtility.DisplayDialog("CarExpert", "The player already has all tools.", "OK");
                 return;
             }
-            CreateTools(player.gameObject, cam.transform);
             EditorUtility.SetDirty(player.gameObject);
             UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(player.gameObject.scene);
         }
@@ -56,6 +59,36 @@ namespace CarExpert.Editor
             UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(car.scene);
         }
 
+        [MenuItem("Tools/CarExpert/Wash & Paint/Make All Sedans Paintable (Clean)")]
+        private static void MakeAllPaintableMenu()
+        {
+            int added = 0;
+            foreach (var go in Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            {
+                if (go.parent != null) continue; // scene roots only
+                if (PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go.gameObject) != SedanPrefabBuilder.OutputPath) continue;
+                if (go.GetComponent<CarSurface>() != null) continue;
+                Undo.RecordObject(go.gameObject, "Make Sedans Paintable");
+                AddCarSurface(go.gameObject, 0f);
+                added++;
+            }
+            EditorUtility.DisplayDialog("CarExpert", added > 0
+                ? $"Added a clean Car Surface to {added} sedan(s). Save the scene to keep it."
+                : "Every sedan in the scene can already be painted.", "OK");
+            if (added > 0) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(UnityEngine.SceneManagement.SceneManager.GetActiveScene());
+        }
+
+        /// <summary>Adds a CarSurface (paint / dirt / foam state) to a car. startDirt 0 = clean car that can still be painted and washed.</summary>
+        public static CarSurface AddCarSurface(GameObject car, float startDirt)
+        {
+            var surface = car.GetComponent<CarSurface>();
+            if (surface == null) surface = Undo.AddComponent<CarSurface>(car);
+            var so = new SerializedObject(surface);
+            so.FindProperty("startDirt").floatValue = startDirt;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return surface;
+        }
+
         [MenuItem("Tools/CarExpert/Wash & Paint/Add Car Surface To Selected Car")]
         private static void AddSurfaceMenu()
         {
@@ -68,7 +101,118 @@ namespace CarExpert.Editor
             if (go.GetComponent<CarSurface>() == null) Undo.AddComponent<CarSurface>(go);
         }
 
+        [MenuItem("Tools/CarExpert/Rust Repair/Add Clean Rust Test Sedan To Scene")]
+        private static void AddRustSedanMenu()
+        {
+            var car = GameObject.Find(RustSedanName);
+            if (car == null)
+            {
+                car = CreateRustTestSedan();
+                if (car == null) return;
+                Undo.RegisterCreatedObjectUndo(car, "Add Rust Test Sedan");
+            }
+
+            // Make sure the player can sand and paint.
+            var player = Object.FindFirstObjectByType<FirstPersonController>();
+            var cam = player != null ? player.GetComponentInChildren<Camera>() : null;
+            if (cam != null) CreateTools(player.gameObject, cam.transform);
+
+            Selection.activeGameObject = car;
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(car.scene);
+        }
+
+        /// <summary>
+        /// A clean sedan (no CarSurface, so no dirt) with a rust patch on its front right door,
+        /// placed on the other side of the UV demo sedan. For testing sand → bare metal → paint.
+        /// </summary>
+        public static GameObject CreateRustTestSedan()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(SedanPrefabBuilder.OutputPath);
+            if (prefab == null)
+            {
+                EditorUtility.DisplayDialog("CarExpert", $"Sedan prefab not found at {SedanPrefabBuilder.OutputPath}.\nRun Tools > CarExpert > Create Sedan Prefab first.", "OK");
+                return null;
+            }
+            var car = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            car.name = RustSedanName;
+            car.transform.SetPositionAndRotation(RustSedanPosition, Quaternion.identity);
+            AddRustSpot(car.transform);
+            AddCarSurface(car, 0f); // clean, but can be painted any colour around the rust patch
+            return car;
+        }
+
+        [MenuItem("Tools/CarExpert/Rust Repair/Add Rust Spot To Test Sedan")]
+        private static void AddRustToTestSedanMenu()
+        {
+            var car = GameObject.Find(TestSedanName);
+            if (car == null)
+            {
+                EditorUtility.DisplayDialog("CarExpert", $"'{TestSedanName}' not found. Add it with Tools > CarExpert > Wash & Paint > Add Test Sedan To Scene.", "OK");
+                return;
+            }
+            var spot = AddRustSpot(car.transform);
+            if (spot == null) return;
+            Undo.RegisterCreatedObjectUndo(spot.gameObject, "Add Rust Spot");
+            Selection.activeGameObject = spot.gameObject;
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(car.scene);
+        }
+
+        [MenuItem("GameObject/CarExpert/Add Rust Repair Spot", false, 22)]
+        private static void AddRustToSelectionMenu()
+        {
+            var sel = Selection.activeTransform;
+            var r = sel != null ? sel.GetComponent<Renderer>() : null;
+            if (r == null)
+            {
+                EditorUtility.DisplayDialog("CarExpert", "Select a body panel (a GameObject with a MeshRenderer).", "OK");
+                return;
+            }
+            var go = new GameObject("Rust Repair Spot");
+            Undo.RegisterCreatedObjectUndo(go, "Add Rust Repair Spot");
+            go.transform.SetParent(sel, false);
+            go.transform.position = r.bounds.center;
+            // Face the panel from the Scene view camera: +Z points into the panel.
+            var view = SceneView.lastActiveSceneView;
+            if (view != null && view.camera != null) go.transform.rotation = view.camera.transform.rotation;
+            SetWorldScale(go.transform, new Vector3(0.4f, 0.3f, 0.4f));
+            go.AddComponent<RustRepairSpot>();
+            Selection.activeGameObject = go;
+        }
+
         // ------------------------------------------------------------------ builders
+
+        /// <summary>A rust patch on the front right door of a sedan instance.</summary>
+        public static RustRepairSpot AddRustSpot(Transform car)
+        {
+            Transform door = null;
+            foreach (var t in car.GetComponentsInChildren<Transform>(true))
+                if (t.name == "SM_Veh_Sedan_01_Door_RF") { door = t; break; }
+            if (door == null)
+            {
+                Debug.LogWarning("[CarExpert] SM_Veh_Sedan_01_Door_RF not found; no rust spot added.");
+                return null;
+            }
+            var existing = door.GetComponentInChildren<RustRepairSpot>(true);
+            if (existing != null) return existing;
+
+            var go = new GameObject("Rust Repair Spot");
+            go.transform.SetParent(door, false);
+            go.transform.localPosition = new Vector3(-0.1f, -0.08f, -0.5f);       // lower middle of the door
+            go.transform.localRotation = Quaternion.LookRotation(Vector3.left, Vector3.up); // +Z into the right-hand door
+            go.transform.localScale = new Vector3(0.5f, 0.34f, 0.5f);
+
+            var spot = go.AddComponent<RustRepairSpot>();
+            var so = new SerializedObject(spot);
+            so.FindProperty("displayName").stringValue = "Front Right Door";
+            so.ApplyModifiedPropertiesWithoutUndo();
+            return spot;
+        }
+
+        private static void SetWorldScale(Transform t, Vector3 world)
+        {
+            var parent = t.parent != null ? t.parent.lossyScale : Vector3.one;
+            t.localScale = new Vector3(world.x / parent.x, world.y / parent.y, world.z / parent.z);
+        }
 
         /// <summary>A second sedan instance with its own CarSurface (dirty at start) for wash/paint testing.</summary>
         public static GameObject CreateTestSedan()
@@ -82,20 +226,27 @@ namespace CarExpert.Editor
             var car = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             car.name = TestSedanName;
             car.transform.SetPositionAndRotation(TestSedanPosition, Quaternion.identity);
-            car.AddComponent<CarSurface>(); // scene-only override: the UV demo sedan stays clean
+            AddCarSurface(car, 0.8f); // starts dirty, for washing
             return car;
         }
 
-        /// <summary>Adds a toolbelt to the player and a paint gun + pressure washer under the camera.</summary>
-        public static void CreateTools(GameObject player, Transform camera)
+        /// <summary>
+        /// Adds a toolbelt to the player and whichever of paint gun, pressure washer and orbital sander
+        /// it doesn't have yet (under the camera). Returns how many tools were added.
+        /// </summary>
+        public static int CreateTools(GameObject player, Transform camera)
         {
             if (player.GetComponent<PlayerToolbelt>() == null) player.AddComponent<PlayerToolbelt>();
+            int added = 0;
 
             var dark = GetMaterial("Demo_ToolDark", new Color(0.08f, 0.08f, 0.09f));
             var orange = GetMaterial("Demo_ToolOrange", new Color(0.9f, 0.4f, 0.05f));
             var yellow = GetMaterial("Demo_ToolYellow", new Color(0.95f, 0.75f, 0.1f));
 
             // Paint gun
+            if (player.GetComponentInChildren<PaintSprayGun>(true) == null)
+            {
+            added++;
             var gun = ToolRoot("Paint Spray Gun", camera, out var gunModel);
             Part(PrimitiveType.Cube, "Body", gunModel, new Vector3(0f, 0f, 0f), new Vector3(0.05f, 0.07f, 0.14f), Vector3.zero, orange);
             Part(PrimitiveType.Cube, "Grip", gunModel, new Vector3(0f, -0.07f, -0.03f), new Vector3(0.035f, 0.1f, 0.04f), new Vector3(15f, 0f, 0f), dark);
@@ -107,8 +258,12 @@ namespace CarExpert.Editor
             var gunSo = new SerializedObject(paintGun);
             gunSo.FindProperty("spreadPerMeter").floatValue = 0.08f;
             gunSo.ApplyModifiedPropertiesWithoutUndo();
+            }
 
             // Pressure washer
+            if (player.GetComponentInChildren<CarWasher>(true) == null)
+            {
+            added++;
             var washer = ToolRoot("Pressure Washer", camera, out var washerModel);
             Part(PrimitiveType.Cube, "Handle", washerModel, new Vector3(0f, -0.03f, -0.04f), new Vector3(0.04f, 0.1f, 0.05f), new Vector3(15f, 0f, 0f), yellow);
             Part(PrimitiveType.Cylinder, "Lance", washerModel, new Vector3(0f, 0f, 0.15f), new Vector3(0.018f, 0.18f, 0.018f), new Vector3(90f, 0f, 0f), dark);
@@ -119,6 +274,28 @@ namespace CarExpert.Editor
             var washerSo = new SerializedObject(carWasher);
             washerSo.FindProperty("spreadPerMeter").floatValue = 0.08f;
             washerSo.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            // Orbital sander (pad faces local -Y)
+            if (player.GetComponentInChildren<OrbitalSander>(true) == null)
+            {
+                added++;
+                var sander = ToolRoot("Orbital Sander", camera, out var sanderModel);
+                Part(PrimitiveType.Cylinder, "Pad", sanderModel, new Vector3(0f, -0.03f, 0f), new Vector3(0.13f, 0.008f, 0.13f), Vector3.zero, dark);
+                Part(PrimitiveType.Cylinder, "Body", sanderModel, new Vector3(0f, 0.005f, 0f), new Vector3(0.1f, 0.03f, 0.1f), Vector3.zero, yellow);
+                Part(PrimitiveType.Sphere, "Knob", sanderModel, new Vector3(0f, 0.05f, 0f), new Vector3(0.07f, 0.05f, 0.07f), Vector3.zero, dark);
+                Part(PrimitiveType.Cube, "Handle", sanderModel, new Vector3(0f, 0.03f, -0.08f), new Vector3(0.03f, 0.03f, 0.09f), Vector3.zero, dark);
+                var dust = Particles(sanderModel, new Vector3(0f, -0.03f, 0.07f), 0.015f, 1.5f, 50f);
+                var dustMain = dust.main;
+                dustMain.startColor = new Color(0.55f, 0.27f, 0.1f, 0.9f);
+                dustMain.gravityModifier = 1f;
+                var sanderTool = sander.AddComponent<OrbitalSander>();
+                Configure(sanderTool, "Sander", sanderModel, null);
+                var sso = new SerializedObject(sanderTool);
+                sso.FindProperty("dust").objectReferenceValue = dust;
+                sso.ApplyModifiedPropertiesWithoutUndo();
+            }
+            return added;
         }
 
         private static GameObject ToolRoot(string name, Transform camera, out GameObject model)
