@@ -57,7 +57,7 @@ namespace CarExpert.Editor
 
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(ScenePath));
             EditorSceneManager.SaveScene(scene, ScenePath);
-            Debug.Log($"[CarExpert] Demo scene saved to {ScenePath}. Press Play: WASD move, mouse look, E interact.");
+            Debug.Log($"[CarExpert] Demo scene saved to {ScenePath}. Press Play: WASD move, mouse look, E interact, F UV light.");
         }
 
         // ------------------------------------------------------------------ Player
@@ -89,6 +89,9 @@ namespace CarExpert.Editor
 
             var interactor = player.AddComponent<PlayerInteractor>();
             SetField(interactor, "viewCamera", cam);
+
+            // Hand-held UV flashlight (F) for paint inspection.
+            UVInspectionTools.CreateUVFlashlight(camGo.transform);
         }
 
         // ------------------------------------------------------------------ Car

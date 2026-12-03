@@ -4,9 +4,9 @@ using UnityEngine;
 namespace CarExpert.Core
 {
     /// <summary>
-    /// Draws an outline around an <see cref="Interactable"/> by temporarily appending two materials
-    /// (stencil mask + outline) to its renderers. Renderers that belong to another focusable
-    /// Interactable (e.g. a door handle inside a door) are left out, so only the target is outlined.
+    /// Draws an outline around an <see cref="Interactable"/> by layering two shared materials
+    /// (stencil mask + outline) on its renderers via <see cref="RendererOverlays"/>. Renderers that
+    /// belong to another focusable Interactable (e.g. a door handle inside a door) are left out.
     /// </summary>
     public sealed class Highlighter
     {
@@ -15,9 +15,8 @@ namespace CarExpert.Core
         private static readonly int CenterId = Shader.PropertyToID("_CenterOS");
 
         private readonly Interactable _owner;
-        private readonly Dictionary<Renderer, Material[]> _originalMaterials = new();
         private List<Renderer> _renderers;
-        private MaterialPropertyBlock _block;
+        private readonly Dictionary<Renderer, MaterialPropertyBlock> _blocks = new();
         private bool _isOn;
 
         public Highlighter(Interactable owner)
@@ -58,37 +57,25 @@ namespace CarExpert.Core
             _isOn = on;
             if (!EnsureMaterials()) return;
 
-            if (on)
+            CollectRenderers();
+            foreach (var r in _renderers)
             {
-                CollectRenderers();
-                _block ??= new MaterialPropertyBlock();
-                _originalMaterials.Clear();
-
-                foreach (var r in _renderers)
+                if (r == null) continue;
+                if (on)
                 {
-                    if (r == null) continue;
-                    var original = r.sharedMaterials;
-                    _originalMaterials[r] = original;
-
-                    var mats = new Material[original.Length + 2];
-                    original.CopyTo(mats, 0);
-                    mats[^2] = _maskMaterial;
-                    mats[^1] = _outlineMaterial;
-                    r.sharedMaterials = mats;
-
-                    _block.Clear();
-                    _block.SetVector(CenterId, LocalCenter(r));
-                    r.SetPropertyBlock(_block, mats.Length - 1);
+                    if (!_blocks.TryGetValue(r, out var block))
+                    {
+                        block = new MaterialPropertyBlock();
+                        block.SetVector(CenterId, LocalCenter(r));
+                        _blocks[r] = block;
+                    }
+                    RendererOverlays.Add(r, this, _maskMaterial);
+                    RendererOverlays.Add(r, this, _outlineMaterial, block);
                 }
-            }
-            else
-            {
-                foreach (var pair in _originalMaterials)
+                else
                 {
-                    if (pair.Key == null) continue;
-                    pair.Key.sharedMaterials = pair.Value;
+                    RendererOverlays.Remove(r, this);
                 }
-                _originalMaterials.Clear();
             }
         }
 

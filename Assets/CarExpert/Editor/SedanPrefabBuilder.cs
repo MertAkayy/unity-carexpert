@@ -77,6 +77,10 @@ namespace CarExpert.Editor
                 SetupHinged(car.transform, "SM_Veh_Sedan_01_Bonnet_01", "Hood", Vector3.right, HoodAngle, audio);
                 SetupHinged(car.transform, "SM_Veh_Sedan_01_Boot", "Trunk", Vector3.right, TrunkAngle, audio);
 
+                // UV paint inspection demo: factory hood, local repaint FL door, full repaint FR fender,
+                // body filler + repaint RL door.
+                UVInspectionTools.ApplyDemoPaintConditions(car.transform);
+
                 System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(OutputPath));
                 var prefab = PrefabUtility.SaveAsPrefabAsset(car, OutputPath, out bool ok);
                 if (!ok) Debug.LogError($"[CarExpert] Failed to save {OutputPath}");
