@@ -32,6 +32,7 @@ namespace CarExpert.Inspection
         private static readonly int LightParamsId = Shader.PropertyToID("_CE_UVLightParams");
         private static readonly int RepaintColorId = Shader.PropertyToID("_CE_UVRepaintColor");
         private static readonly int FillerColorId = Shader.PropertyToID("_CE_UVFillerColor");
+        private static readonly int SprayedPaintId = Shader.PropertyToID("_CE_UVSprayedPaint");
         public bool IsOn { get; private set; }
         public UVInspectionSettings Settings => settings;
         public Light Beam => beam;
@@ -113,6 +114,7 @@ namespace CarExpert.Inspection
             // SetGlobalColor already converts sRGB -> linear when the project uses linear color space.
             Shader.SetGlobalColor(RepaintColorId, settings.repaintColor);
             Shader.SetGlobalColor(FillerColorId, settings.fillerColor);
+            Shader.SetGlobalFloat(SprayedPaintId, settings.sprayedPaint);
         }
 
 #if UNITY_EDITOR

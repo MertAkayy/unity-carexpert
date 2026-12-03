@@ -38,6 +38,13 @@ Shader "CarExpert/CarSurface"
             float4x4 _SurfObjToCar;  // object -> car-local (closed pose), for normals
             float4 _SurfVolSize;     // car-local size of the volume (xyz)
 
+            // UV flashlight globals (set by UVFlashlight, shared with CarExpertUVFluorescence)
+            float4 _CE_UVLightPos;      // xyz pos, w = 1 when on
+            float4 _CE_UVLightDir;
+            float4 _CE_UVLightParams;   // range, cos outer, cos inner, intensity
+            half4  _CE_UVRepaintColor;
+            float  _CE_UVSprayedPaint;  // fluorescence of sprayed (fresh) paint
+
             TEXTURE3D(_SurfState); SAMPLER(sampler_SurfState);
             TEXTURE3D(_SurfPaint); SAMPLER(sampler_SurfPaint);
 
@@ -120,6 +127,24 @@ Shader "CarExpert/CarSurface"
                 float bubbles = Noise(i.positionOS * 55.0) * 0.65 + Noise(i.positionOS * 150.0) * 0.35;
                 float foamA = saturate(s.g * 1.6 - (1.0 - bubbles) * 0.5);
                 Over(c, a, _SurfFoamColor.rgb * (lighting * 0.75 + 0.25), foamA);
+
+                // 5. UV light: sprayed paint is a repaint, so it fluoresces inside the beam
+                //    (same beam maths as CarExpertUVFluorescence). Dirt and foam on top block it.
+                if (_CE_UVLightPos.w > 0.5 && paintA > 0.001)
+                {
+                    float3 toSurface = i.positionWS - _CE_UVLightPos.xyz;
+                    float dist = length(toSurface);
+                    float3 dir = toSurface / max(dist, 1e-4);
+                    float cone = smoothstep(_CE_UVLightParams.y, _CE_UVLightParams.z, dot(dir, _CE_UVLightDir.xyz));
+                    float r = saturate(dist / max(_CE_UVLightParams.x, 1e-3));
+                    float rangeAtt = (1.0 - r * r); rangeAtt *= rangeAtt;
+                    float facing = saturate(dot(n, -dir));
+                    float beam = cone * rangeAtt * (0.2 + 0.8 * facing) * _CE_UVLightParams.w;
+
+                    float mottling = lerp(0.8, 1.0, Noise(i.positionOS * 18.0));
+                    float covered = (1.0 - dirtA) * (1.0 - foamA);
+                    c += _CE_UVRepaintColor.rgb * (_CE_UVSprayedPaint * paintA * covered * beam * mottling);
+                }
 
                 return half4(c * exterior, a * exterior);
             }
