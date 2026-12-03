@@ -1,0 +1,377 @@
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using CarExpert.Core;
+using UnityEngine;
+
+namespace CarExpert.Surface
+{
+    /// <summary>What a spray does to the surface, per second (scaled by the frame time when applied).</summary>
+    public struct SurfaceBrush
+    {
+        public float RadiusMeters;
+        public float DirtRemove;          // per second
+        public float DirtRemoveFoamBoost; // extra dirt removal per second, multiplied by the foam already there
+        public float FoamAdd;
+        public float FoamRemove;
+        public float WetAdd;
+        public float PaintAdd;
+        public Color PaintColor;
+    }
+
+    /// <summary>
+    /// Dirt, foam, wetness and sprayed paint for ONE car instance. Put it on the car root.
+    ///
+    /// State lives in two small 3D textures that cover the car (car-local space), updated on the GPU
+    /// by a compute shader. A shared overlay material shows it on the car's renderers, so the car's own
+    /// materials and textures are never modified, and every car instance has independent state.
+    /// Moving parts (doors, hood...) keep their paint/dirt because each renderer samples the volume
+    /// using its pose at startup (closed).
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class CarSurface : MonoBehaviour
+    {
+        [Header("Volume")]
+        [Tooltip("Size of one surface cell in metres. Smaller = sharper paint/dirt edges, more GPU memory.")]
+        [Range(0.015f, 0.08f)] [SerializeField] private float cellSize = 0.03f;
+        [SerializeField] private float boundsPadding = 0.08f;
+
+        [Header("Start state")]
+        [Range(0, 1)] [SerializeField] private float startDirt = 0.8f;
+        [SerializeField] private float seed = 13.7f;
+
+        [Header("Look")]
+        [SerializeField] private Color dirtColor = new(0.33f, 0.27f, 0.2f);
+        [Range(0, 1)] [SerializeField] private float dirtOpacity = 0.85f;
+        [SerializeField] private Color foamColor = new(0.96f, 0.97f, 1f);
+
+        [Header("Drying")]
+        [Tooltip("Seconds for a fully wet surface to dry.")]
+        [SerializeField] private float dryTime = 25f;
+        [Tooltip("Seconds for untouched foam to settle away on its own (0 = never).")]
+        [SerializeField] private float foamSettleTime = 90f;
+
+        [Header("Renderers")]
+        [Tooltip("Renderers (by GameObject name, regex) that get dirt/foam/water. The root renderer is always included.")]
+        [SerializeField] private string surfaceNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper|Glass|Light|Wheel|Tyre|Number_Plate|Mirror";
+        [Tooltip("Renderers that are excluded even if they match above (interior etc.).")]
+        [SerializeField] private string excludeNamePattern = "Seat|Speedometer|Pedal|Gear|Steering|Engine|Radiator|Battery|coolant|console|Undercarriage";
+        [Tooltip("Of the surface renderers, only these (by name) can be painted.")]
+        [SerializeField] private string paintableNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper";
+        [Tooltip("Never painted, even if the name matches above.")]
+        [SerializeField] private string notPaintableNamePattern = "Glass|Window|Wheel|Tyre|Tire|Rim|Handle|Light|Mirror|Plate|Exhaust";
+        [Tooltip("Never painted if the renderer uses a material whose name matches (glass, rubber, black trim...).")]
+        [SerializeField] private string notPaintableMaterialPattern = "Glass|Tyre|Tire|Wheel|Rubber|Light|Black|Chrome";
+
+        private const float DecayInterval = 0.25f;
+
+        private static ComputeShader _compute;
+        private static Material _overlay;
+        private static int _kInit = -1, _kBrush, _kDecay;
+
+        private static readonly int StateId = Shader.PropertyToID("_State");
+        private static readonly int PaintId = Shader.PropertyToID("_Paint");
+        private static readonly int SizeId = Shader.PropertyToID("_Size");
+        private static readonly int VolMinId = Shader.PropertyToID("_VolMin");
+        private static readonly int VolSizeId = Shader.PropertyToID("_VolSize");
+        private static readonly int StartDirtId = Shader.PropertyToID("_StartDirt");
+        private static readonly int SeedId = Shader.PropertyToID("_Seed");
+        private static readonly int BrushOffsetId = Shader.PropertyToID("_BrushOffset");
+        private static readonly int BrushCountId = Shader.PropertyToID("_BrushCount");
+        private static readonly int BrushCenterId = Shader.PropertyToID("_BrushCenter");
+        private static readonly int BrushRadiusId = Shader.PropertyToID("_BrushRadius");
+        private static readonly int DirtRemoveId = Shader.PropertyToID("_DirtRemove");
+        private static readonly int DirtBoostId = Shader.PropertyToID("_DirtRemoveFoamBoost");
+        private static readonly int FoamAddId = Shader.PropertyToID("_FoamAdd");
+        private static readonly int FoamRemoveId = Shader.PropertyToID("_FoamRemove");
+        private static readonly int WetAddId = Shader.PropertyToID("_WetAdd");
+        private static readonly int PaintAddId = Shader.PropertyToID("_PaintAdd");
+        private static readonly int PaintColorId = Shader.PropertyToID("_PaintColor");
+        private static readonly int DryId = Shader.PropertyToID("_Dry");
+        private static readonly int FoamSettleId = Shader.PropertyToID("_FoamSettle");
+
+        private static readonly int SurfStateId = Shader.PropertyToID("_SurfState");
+        private static readonly int SurfPaintId = Shader.PropertyToID("_SurfPaint");
+        private static readonly int ObjToVolId = Shader.PropertyToID("_SurfObjToVol");
+        private static readonly int PaintableId = Shader.PropertyToID("_SurfPaintable");
+        private static readonly int DirtColorId = Shader.PropertyToID("_SurfDirtColor");
+        private static readonly int FoamColorId = Shader.PropertyToID("_SurfFoamColor");
+        private static readonly int CellsId = Shader.PropertyToID("_SurfCells");
+        private static readonly int ObjToCarId = Shader.PropertyToID("_SurfObjToCar");
+        private static readonly int VolSizeShaderId = Shader.PropertyToID("_SurfVolSize");
+
+        private RenderTexture _state, _paint;
+        private Vector3Int _size;
+        private Vector3 _volMin, _volSize;
+        private readonly List<Renderer> _renderers = new();
+        private readonly List<MaterialPropertyBlock> _blocks = new();
+        // Transform -> (its object space -> car-local space, captured in the closed pose)
+        private readonly Dictionary<Transform, Matrix4x4> _closedPose = new();
+        private float _decayTimer;
+        private bool _ready;
+
+        public bool IsReady => _ready;
+
+        private void Awake()
+        {
+            if (!SystemInfo.supportsComputeShaders)
+            {
+                Debug.LogWarning("[CarExpert] CarSurface needs compute shader support; disabled.", this);
+                enabled = false;
+                return;
+            }
+            if (!LoadShared()) { enabled = false; return; }
+
+            CollectRenderers();
+            if (_renderers.Count == 0) { enabled = false; return; }
+
+            CreateVolume();
+            ResetSurface();
+            AttachOverlay();
+            _ready = true;
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var r in _renderers) RendererOverlays.Remove(r, this);
+            if (_state != null) _state.Release();
+            if (_paint != null) _paint.Release();
+        }
+
+        private void Update()
+        {
+            if (!_ready) return;
+            _decayTimer += Time.deltaTime;
+            if (_decayTimer < DecayInterval) return;
+
+            float dt = _decayTimer;
+            _decayTimer = 0f;
+            _compute.SetTexture(_kDecay, StateId, _state);
+            _compute.SetInts(SizeId, Ints(_size.x, _size.y, _size.z));
+            _compute.SetFloat(DryId, dryTime > 0 ? dt / dryTime : 1f);
+            _compute.SetFloat(FoamSettleId, foamSettleTime > 0 ? dt / foamSettleTime : 0f);
+            Dispatch(_kDecay, _size);
+        }
+
+        // ------------------------------------------------------------------ public API
+
+        /// <summary>Is this collider part of this car?</summary>
+        public static CarSurface FromCollider(Collider c) => c != null ? c.GetComponentInParent<CarSurface>() : null;
+
+        /// <summary>Applies a spray where a ray hit the car. Call every frame while spraying.</summary>
+        public void Spray(RaycastHit hit, in SurfaceBrush brush, float deltaTime)
+        {
+            if (!_ready) return;
+            Vector3 center = ToClosedCarLocal(hit.collider.transform, hit.point);
+            ApplyBrush(center, brush, deltaTime);
+        }
+
+        /// <summary>Back to the start state: dirty, no foam, dry, no sprayed paint.</summary>
+        [ContextMenu("Reset Surface")]
+        public void ResetSurface()
+        {
+            if (_state == null) return;
+            _compute.SetTexture(_kInit, StateId, _state);
+            _compute.SetTexture(_kInit, PaintId, _paint);
+            _compute.SetInts(SizeId, Ints(_size.x, _size.y, _size.z));
+            _compute.SetVector(VolMinId, _volMin);
+            _compute.SetVector(VolSizeId, _volSize);
+            _compute.SetFloat(StartDirtId, startDirt);
+            _compute.SetFloat(SeedId, seed);
+            Dispatch(_kInit, _size);
+        }
+
+        // ------------------------------------------------------------------ setup
+
+        private static bool LoadShared()
+        {
+            if (_compute == null) _compute = Resources.Load<ComputeShader>("CarSurfaceBrush");
+            if (_overlay == null)
+            {
+                var shader = Resources.Load<Shader>("CarExpertCarSurface");
+                if (shader != null) _overlay = new Material(shader) { name = "CarExpert Car Surface (Runtime)" };
+            }
+            if (_compute == null || _overlay == null)
+            {
+                Debug.LogWarning("[CarExpert] CarSurfaceBrush.compute / CarExpertCarSurface.shader missing from Resources.");
+                return false;
+            }
+            if (_kInit < 0)
+            {
+                _kInit = _compute.FindKernel("Init");
+                _kBrush = _compute.FindKernel("Brush");
+                _kDecay = _compute.FindKernel("Decay");
+            }
+            return true;
+        }
+
+        private void CollectRenderers()
+        {
+            var include = new Regex(surfaceNamePattern, RegexOptions.IgnoreCase);
+            var exclude = string.IsNullOrEmpty(excludeNamePattern) ? null : new Regex(excludeNamePattern, RegexOptions.IgnoreCase);
+
+            var carWorldToLocal = transform.worldToLocalMatrix;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r is ParticleSystemRenderer || r is TrailRenderer || r is LineRenderer) continue;
+                bool isRoot = r.transform == transform;
+                if (!isRoot && (!include.IsMatch(r.name) || (exclude != null && exclude.IsMatch(r.name)))) continue;
+
+                _renderers.Add(r);
+                _closedPose[r.transform] = carWorldToLocal * r.transform.localToWorldMatrix;
+            }
+            // Colliders without renderers (e.g. separate collision objects) also need a closed pose.
+            foreach (var c in GetComponentsInChildren<Collider>(true))
+                if (!_closedPose.ContainsKey(c.transform))
+                    _closedPose[c.transform] = carWorldToLocal * c.transform.localToWorldMatrix;
+        }
+
+        private void CreateVolume()
+        {
+            // Car-local bounds of all surface renderers (closed pose).
+            bool any = false;
+            var b = new Bounds();
+            foreach (var r in _renderers)
+            {
+                Mesh mesh = null;
+                if (r is SkinnedMeshRenderer smr) mesh = smr.sharedMesh;
+                else if (r.TryGetComponent<MeshFilter>(out var mf)) mesh = mf.sharedMesh;
+                if (mesh == null) continue;
+                var m = _closedPose[r.transform];
+                var mb = mesh.bounds;
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = mb.center + Vector3.Scale(mb.extents, new Vector3(
+                        (i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                    var p = m.MultiplyPoint3x4(corner);
+                    if (!any) { b = new Bounds(p, Vector3.zero); any = true; }
+                    else b.Encapsulate(p);
+                }
+            }
+            b.Expand(boundsPadding * 2f);
+            _volMin = b.min;
+            _volSize = b.size;
+
+            // Car-local cell size: the car root may be scaled, so convert metres -> local units.
+            float localCell = cellSize / Mathf.Max(1e-4f, transform.lossyScale.x);
+            _size = new Vector3Int(
+                Mathf.Clamp(Mathf.CeilToInt(_volSize.x / localCell), 4, 256),
+                Mathf.Clamp(Mathf.CeilToInt(_volSize.y / localCell), 4, 256),
+                Mathf.Clamp(Mathf.CeilToInt(_volSize.z / localCell), 4, 256));
+
+            _state = Create3D("CarSurface State");
+            _paint = Create3D("CarSurface Paint");
+        }
+
+        private RenderTexture Create3D(string label)
+        {
+            var rt = new RenderTexture(_size.x, _size.y, 0, RenderTextureFormat.ARGBHalf)
+            {
+                name = $"{label} ({name})",
+                dimension = UnityEngine.Rendering.TextureDimension.Tex3D,
+                volumeDepth = _size.z,
+                enableRandomWrite = true,
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+            rt.Create();
+            return rt;
+        }
+
+        private void AttachOverlay()
+        {
+            var paintable = new Regex(paintableNamePattern, RegexOptions.IgnoreCase);
+            var notPaintable = string.IsNullOrEmpty(notPaintableNamePattern) ? null : new Regex(notPaintableNamePattern, RegexOptions.IgnoreCase);
+            var notPaintableMat = string.IsNullOrEmpty(notPaintableMaterialPattern) ? null : new Regex(notPaintableMaterialPattern, RegexOptions.IgnoreCase);
+
+            // object space -> volume uvw
+            var localToUvw = Matrix4x4.Scale(new Vector3(1f / _volSize.x, 1f / _volSize.y, 1f / _volSize.z))
+                             * Matrix4x4.Translate(-_volMin);
+
+            foreach (var r in _renderers)
+            {
+                bool canPaint = paintable.IsMatch(r.name)
+                                && (notPaintable == null || !notPaintable.IsMatch(r.name))
+                                && !UsesMaterial(r, notPaintableMat);
+
+                var block = new MaterialPropertyBlock();
+                block.SetTexture(SurfStateId, _state);
+                block.SetTexture(SurfPaintId, _paint);
+                block.SetMatrix(ObjToVolId, localToUvw * _closedPose[r.transform]);
+                block.SetFloat(PaintableId, canPaint ? 1f : 0f);
+                block.SetColor(DirtColorId, dirtColor * new Color(1, 1, 1, 0) + new Color(0, 0, 0, dirtOpacity));
+                block.SetColor(FoamColorId, foamColor);
+                block.SetVector(CellsId, new Vector4(_size.x, _size.y, _size.z, 0));
+                block.SetMatrix(ObjToCarId, _closedPose[r.transform]);
+                block.SetVector(VolSizeShaderId, _volSize);
+                _blocks.Add(block);
+
+                RendererOverlays.Add(r, this, _overlay, block);
+            }
+        }
+
+        private static bool UsesMaterial(Renderer r, Regex pattern)
+        {
+            if (pattern == null) return false;
+            foreach (var m in r.sharedMaterials)
+                if (m != null && pattern.IsMatch(m.name)) return true;
+            return false;
+        }
+
+        // ------------------------------------------------------------------ brush
+
+        private Vector3 ToClosedCarLocal(Transform hitTransform, Vector3 worldPoint)
+        {
+            if (hitTransform != null && _closedPose.TryGetValue(hitTransform, out var m))
+                return m.MultiplyPoint3x4(hitTransform.InverseTransformPoint(worldPoint));
+            return transform.InverseTransformPoint(worldPoint);
+        }
+
+        private void ApplyBrush(Vector3 centerLocal, in SurfaceBrush brush, float dt)
+        {
+            float radiusLocal = brush.RadiusMeters / Mathf.Max(1e-4f, transform.lossyScale.x);
+            Vector3 cell = new(_volSize.x / _size.x, _volSize.y / _size.y, _volSize.z / _size.z);
+
+            Vector3Int min = Vector3Int.Max(Vector3Int.zero, Vector3Int.FloorToInt(Div(centerLocal - Vector3.one * radiusLocal - _volMin, cell)));
+            Vector3Int max = Vector3Int.Min(_size - Vector3Int.one, Vector3Int.CeilToInt(Div(centerLocal + Vector3.one * radiusLocal - _volMin, cell)));
+            Vector3Int count = max - min + Vector3Int.one;
+            if (count.x <= 0 || count.y <= 0 || count.z <= 0) return;
+
+            _compute.SetTexture(_kBrush, StateId, _state);
+            _compute.SetTexture(_kBrush, PaintId, _paint);
+            _compute.SetInts(SizeId, Ints(_size.x, _size.y, _size.z));
+            _compute.SetVector(VolMinId, _volMin);
+            _compute.SetVector(VolSizeId, _volSize);
+            _compute.SetInts(BrushOffsetId, Ints(min.x, min.y, min.z));
+            _compute.SetInts(BrushCountId, Ints(count.x, count.y, count.z));
+            _compute.SetVector(BrushCenterId, centerLocal);
+            _compute.SetFloat(BrushRadiusId, radiusLocal);
+            _compute.SetFloat(DirtRemoveId, brush.DirtRemove * dt);
+            _compute.SetFloat(DirtBoostId, brush.DirtRemoveFoamBoost * dt);
+            _compute.SetFloat(FoamAddId, brush.FoamAdd * dt);
+            _compute.SetFloat(FoamRemoveId, brush.FoamRemove * dt);
+            _compute.SetFloat(WetAddId, brush.WetAdd * dt);
+            _compute.SetFloat(PaintAddId, brush.PaintAdd * dt);
+            _compute.SetVector(PaintColorId, brush.PaintColor.linear);
+            Dispatch(_kBrush, count);
+        }
+
+        private static readonly int[] Int3 = new int[3];
+
+        // Reused array: ComputeShader.SetInts copies the values immediately, so no per-call allocation.
+        private static int[] Ints(int x, int y, int z)
+        {
+            Int3[0] = x; Int3[1] = y; Int3[2] = z;
+            return Int3;
+        }
+
+        private static Vector3 Div(Vector3 a, Vector3 b) => new(a.x / b.x, a.y / b.y, a.z / b.z);
+
+        private static void Dispatch(int kernel, Vector3Int threads)
+        {
+            _compute.Dispatch(kernel,
+                Mathf.CeilToInt(threads.x / 4f),
+                Mathf.CeilToInt(threads.y / 4f),
+                Mathf.CeilToInt(threads.z / 4f));
+        }
+    }
+}

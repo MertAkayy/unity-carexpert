@@ -1,0 +1,129 @@
+// Shows a car's surface state (sprayed paint, dirt, wetness, foam) on top of its own materials.
+// Layered by CarSurface via RendererOverlays; data comes from per-car 3D textures (see CarSurfaceBrush.compute).
+// Output is premultiplied alpha: clean, dry, unpainted areas are fully transparent (car looks unchanged).
+Shader "CarExpert/CarSurface"
+{
+    Properties
+    {
+        _SurfState ("State (dirt, foam, wet)", 3D) = "" {}
+        _SurfPaint ("Paint (rgb, coverage)", 3D) = "" {}
+    }
+
+    SubShader
+    {
+        Tags { "RenderType" = "Transparent" "Queue" = "Transparent-100" "RenderPipeline" = "UniversalPipeline" }
+
+        Pass
+        {
+            Name "CarSurface"
+            Tags { "LightMode" = "UniversalForward" }
+            Blend One OneMinusSrcAlpha
+            ZWrite Off
+            ZTest LEqual
+            Cull Back
+            Offset -1, -1
+
+            HLSLPROGRAM
+            #pragma vertex vert
+            #pragma fragment frag
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            // per renderer (property block)
+            float4x4 _SurfObjToVol;
+            float _SurfPaintable;
+            half4 _SurfDirtColor;   // rgb colour, a = opacity
+            half4 _SurfFoamColor;
+            float4 _SurfCells;
+            float4x4 _SurfObjToCar;  // object -> car-local (closed pose), for normals
+            float4 _SurfVolSize;     // car-local size of the volume (xyz)
+
+            TEXTURE3D(_SurfState); SAMPLER(sampler_SurfState);
+            TEXTURE3D(_SurfPaint); SAMPLER(sampler_SurfPaint);
+
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float3 positionWS : TEXCOORD0;
+                float3 normalWS   : TEXCOORD1;
+                float3 uvw        : TEXCOORD2;
+                float3 positionOS : TEXCOORD3;
+                float3 normalCar  : TEXCOORD4;
+            };
+
+            Varyings vert (Attributes v)
+            {
+                Varyings o;
+                o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
+                o.positionCS = TransformWorldToHClip(o.positionWS);
+                o.normalWS   = TransformObjectToWorldNormal(v.normalOS);
+                o.uvw        = mul(_SurfObjToVol, float4(v.positionOS.xyz, 1)).xyz;
+                o.normalCar  = mul((float3x3)_SurfObjToCar, v.normalOS);
+                o.positionOS = v.positionOS.xyz;
+                return o;
+            }
+
+            float Hash (float3 p) { return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453); }
+            float Noise (float3 p)
+            {
+                float3 i = floor(p), f = frac(p);
+                f = f * f * (3.0 - 2.0 * f);
+                return lerp(lerp(lerp(Hash(i), Hash(i + float3(1,0,0)), f.x), lerp(Hash(i + float3(0,1,0)), Hash(i + float3(1,1,0)), f.x), f.y),
+                            lerp(lerp(Hash(i + float3(0,0,1)), Hash(i + float3(1,0,1)), f.x), lerp(Hash(i + float3(0,1,1)), Hash(i + float3(1,1,1)), f.x), f.y), f.z);
+            }
+
+            // layer 'src' (straight colour, alpha) over premultiplied 'dst'
+            void Over (inout float3 c, inout float a, float3 srcColor, float srcAlpha)
+            {
+                c = srcColor * srcAlpha + c * (1.0 - srcAlpha);
+                a = srcAlpha + a * (1.0 - srcAlpha);
+            }
+
+            half4 frag (Varyings i) : SV_Target
+            {
+                float4 s = SAMPLE_TEXTURE3D(_SurfState, sampler_SurfState, i.uvw);
+                float4 p = SAMPLE_TEXTURE3D(_SurfPaint, sampler_SurfPaint, i.uvw);
+
+                // Exterior only: keep surfaces that face away from the car's centre (outer skin).
+                // Interior faces (door cards, roof lining, floor) face inward and get nothing.
+                float3 fromCenter = (i.uvw - 0.5) * 4.0 / max(_SurfVolSize.xyz, 1e-3); // ellipsoid gradient
+                float outward = dot(normalize(i.normalCar), normalize(fromCenter + 1e-5));
+                float exterior = smoothstep(-0.05, 0.2, outward);
+                if (exterior <= 0.001) return 0;
+
+                float3 n = normalize(i.normalWS);
+                Light mainLight = GetMainLight();
+                float3 lighting = mainLight.color * saturate(dot(n, mainLight.direction)) + SampleSH(n);
+
+                float3 c = 0;
+                float a = 0;
+
+                // 1. sprayed paint (opaque-ish, lit like a matte coat)
+                float paintA = saturate(p.a) * _SurfPaintable;
+                Over(c, a, p.rgb * lighting, paintA);
+
+                // 2. dirt: blotchy grime
+                float grime = Noise(i.positionOS * 22.0) * 0.6 + Noise(i.positionOS * 70.0) * 0.4;
+                float dirtA = saturate(s.r * 1.2 * (0.55 + 0.6 * grime)) * _SurfDirtColor.a;
+                dirtA *= 1.0 - paintA;   // fresh paint covers the grime (painted parts only)
+                Over(c, a, _SurfDirtColor.rgb * lighting, dirtA);
+
+                // 3. wet: darkens what's under it + a glossy highlight
+                float wet = saturate(s.b);
+                Over(c, a, float3(0, 0, 0), wet * 0.22);
+                float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
+                float3 h = normalize(mainLight.direction + v);
+                c += mainLight.color * pow(saturate(dot(n, h)), 80.0) * wet * 0.6;
+
+                // 4. foam: thick white bubbles
+                float bubbles = Noise(i.positionOS * 55.0) * 0.65 + Noise(i.positionOS * 150.0) * 0.35;
+                float foamA = saturate(s.g * 1.6 - (1.0 - bubbles) * 0.5);
+                Over(c, a, _SurfFoamColor.rgb * (lighting * 0.75 + 0.25), foamA);
+
+                return half4(c * exterior, a * exterior);
+            }
+            ENDHLSL
+        }
+    }
+}

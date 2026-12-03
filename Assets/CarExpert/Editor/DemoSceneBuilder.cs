@@ -49,6 +49,9 @@ namespace CarExpert.Editor
             {
                 var car = (GameObject)PrefabUtility.InstantiatePrefab(sedan);
                 car.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+
+                // Second, independent sedan (starts dirty) for testing the paint gun and washer.
+                WashPaintTools.CreateTestSedan();
             }
             else
             {
@@ -57,7 +60,7 @@ namespace CarExpert.Editor
 
             System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(ScenePath));
             EditorSceneManager.SaveScene(scene, ScenePath);
-            Debug.Log($"[CarExpert] Demo scene saved to {ScenePath}. Press Play: WASD move, mouse look, E interact, F UV light.");
+            Debug.Log($"[CarExpert] Demo scene saved to {ScenePath}. Press Play: WASD move, mouse look, E interact, F UV light, 1-3 tools.");
         }
 
         // ------------------------------------------------------------------ Player
@@ -92,6 +95,9 @@ namespace CarExpert.Editor
 
             // Hand-held UV flashlight (F) for paint inspection.
             UVInspectionTools.CreateUVFlashlight(camGo.transform);
+
+            // Paint gun + pressure washer, switched with the number keys.
+            WashPaintTools.CreateTools(player, camGo.transform);
         }
 
         // ------------------------------------------------------------------ Car

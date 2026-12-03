@@ -1,0 +1,102 @@
+// Per-car surface state, stored in two 3D textures covering the car (car-local space, closed pose):
+//   _State : r = dirt, g = foam, b = wetness, a = unused
+//   _Paint : rgb = paint colour, a = paint coverage
+// Kernels: Init (fresh dirt pattern), Brush (spray at a point), Decay (drying / foam settling).
+
+#pragma kernel Init
+#pragma kernel Brush
+#pragma kernel Decay
+
+RWTexture3D<float4> _State;
+RWTexture3D<float4> _Paint;
+
+uint3  _Size;        // voxel counts
+float3 _VolMin;      // car-local metres
+float3 _VolSize;     // car-local metres
+
+// Init
+float _StartDirt;
+float _Seed;
+
+// Brush
+uint3  _BrushOffset; // first voxel of the dispatched box
+uint3  _BrushCount;  // voxel count of the box
+float3 _BrushCenter; // car-local metres
+float  _BrushRadius; // metres
+float  _DirtRemove;  // amounts for this frame (rate * dt)
+float  _DirtRemoveFoamBoost;
+float  _FoamAdd;
+float  _FoamRemove;
+float  _WetAdd;
+float  _PaintAdd;
+float4 _PaintColor;
+
+// Decay
+float _Dry;
+float _FoamSettle;
+
+float Hash (float3 p) { return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float Noise (float3 p)
+{
+    float3 i = floor(p), f = frac(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return lerp(lerp(lerp(Hash(i), Hash(i + float3(1,0,0)), f.x), lerp(Hash(i + float3(0,1,0)), Hash(i + float3(1,1,0)), f.x), f.y),
+                lerp(lerp(Hash(i + float3(0,0,1)), Hash(i + float3(1,0,1)), f.x), lerp(Hash(i + float3(0,1,1)), Hash(i + float3(1,1,1)), f.x), f.y), f.z);
+}
+float Fbm (float3 p) { return Noise(p) * 0.55 + Noise(p * 2.1) * 0.3 + Noise(p * 4.3) * 0.15; }
+
+float3 VoxelToLocal (uint3 id) { return _VolMin + (float3(id) + 0.5) / float3(_Size) * _VolSize; }
+
+[numthreads(4, 4, 4)]
+void Init (uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= _Size)) return;
+    float3 p = VoxelToLocal(id);
+    float low = 1.0 - saturate((p.y - _VolMin.y) / _VolSize.y);          // dirtier near the bottom
+    float n = Fbm(p * 5.0 + _Seed);
+    float dirt = saturate(_StartDirt * (0.35 + 0.9 * low) * (0.55 + 0.7 * n));
+    _State[id] = float4(dirt, 0, 0, 0);
+    _Paint[id] = 0;
+}
+
+[numthreads(4, 4, 4)]
+void Brush (uint3 tid : SV_DispatchThreadID)
+{
+    if (any(tid >= _BrushCount)) return;
+    uint3 id = tid + _BrushOffset;
+    if (any(id >= _Size)) return;
+
+    float d = length(VoxelToLocal(id) - _BrushCenter) / max(_BrushRadius, 1e-4);
+    if (d > 1.0) return;
+    float f = 1.0 - smoothstep(0.45, 1.0, d);
+
+    float4 s = _State[id];
+    float foam = s.g;
+    s.r = saturate(s.r - (_DirtRemove + _DirtRemoveFoamBoost * foam) * f);
+    s.g = saturate(s.g + (_FoamAdd - _FoamRemove) * f);
+    s.b = saturate(s.b + _WetAdd * f);
+
+    if (_PaintAdd > 0)
+    {
+        float4 p = _Paint[id];
+        float add = _PaintAdd * f;
+        float cov = saturate(p.a + add);
+        float3 col = lerp(p.rgb, _PaintColor.rgb, saturate(add / max(cov, 1e-4)));
+        _Paint[id] = float4(col, cov);
+        // Dirt is left alone here: glass/wheels next to a painted panel must not change.
+        // The overlay hides dirt under fresh paint on paintable parts only.
+    }
+
+    _State[id] = s;
+}
+
+[numthreads(4, 4, 4)]
+void Decay (uint3 id : SV_DispatchThreadID)
+{
+    if (any(id >= _Size)) return;
+    float4 s = _State[id];
+    if (s.b <= 0 && s.g <= 0) return;
+    s.b = saturate(s.b - _Dry);
+    s.g = saturate(s.g - _FoamSettle);
+    _State[id] = s;
+}
