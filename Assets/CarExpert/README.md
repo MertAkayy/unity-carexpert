@@ -19,6 +19,7 @@ on the older scripts in `Assets/Scripts`.
 | Space | Jump |
 | C / Left Ctrl | Crouch (hold) |
 | E | Interact with the highlighted object |
+| F | UV flashlight on / off |
 | Esc / Left click | Release / capture the mouse |
 
 ## Scripts
@@ -33,6 +34,51 @@ on the older scripts in `Assets/Scripts`.
 | `Vehicle/VehicleMovingPart` | Shared open/close animation, lock, "requires X open first", sounds, `onOpened` / `onClosed` events. |
 | `Vehicle/VehicleHingedPart` | Doors, trunk, hood. Rotates around a hinge axis. |
 | `Vehicle/VehicleWindow` | Glass that slides down/up. |
+| `Core/RendererOverlays` | Layers temporary materials (outline, UV glow) on renderers and restores the originals exactly. |
+| `Inspection/UVFlashlight` | Hand-held UV light (F). Drives the glow from its Spot Light's position, direction, range and angles. |
+| `Inspection/PanelPaintInspection` | Paint condition + masks for one body panel. |
+| `Inspection/PaintMaskRegion` | Soft 3D volume marking a local repaint or body filler area on a panel. |
+| `Resources/CarExpertUVFluorescence.shader` | Additive fluorescence overlay (URP). |
+
+## UV paint inspection
+
+Turn the UV flashlight on with **F** and sweep it over the car. Repaired paint fluoresces
+purple/blue, only inside the beam. Factory paint stays unchanged.
+
+| Condition | Glows | Default strength |
+|---|---|---:|
+| Factory Paint | nothing | 0 |
+| Local Repaint | only its Repaint mask regions | 0.45 |
+| Full Repaint | the whole panel | 0.75 |
+| Body Filler + Repaint | filler regions strongest (bluer), plus the repaint around them | 1.5 (filler) |
+
+The demo sedan (Create Sedan Prefab) is set up as: Hood = Factory, Front Left Door = Local Repaint,
+Front Right Fender = Full Repaint, Rear Left Door = Body Filler + Repaint. Every other panel is Factory.
+
+### How it works
+- The flashlight sends its beam (world position, direction, range, spot angles, intensity) to shaders as globals every frame.
+- While it's on, each non-factory panel gets one extra **shared** material (`CarExpert/UVFluorescence`) layered on top of its own.
+  Per-panel data (condition strengths, mask regions) goes in a MaterialPropertyBlock, so no materials are instanced and nothing is
+  allocated per frame. When the light turns off, the extra material is removed and the panel is exactly as before.
+- Cone edges fade smoothly (inner → outer spot angle), brightness falls off with range, and surfaces facing away from the beam glow less.
+
+### Setting up a panel
+1. Select the panel's GameObject (the one with the MeshRenderer, e.g. a door) → **Add Component → Panel Paint Inspection**.
+2. Set **Panel Id** (for game logic / reports) and **Condition**.
+3. **Local Repaint** or **Body Filler + Repaint**: right-click the panel → **CarExpert → Add Repaint Mask Region** / **Add Body Filler Mask Region**.
+   Move, rotate and scale the new child over the area. Its scale is the region's size; the purple/blue gizmo shows it.
+   **Softness** controls the soft edge. Up to 8 regions per panel.
+4. **Body Filler + Repaint**: **Filler Repaint Whole Panel** on = whole panel repainted around the filler; off = only the Repaint regions.
+5. Optional: **Intensity Multiplier** fine-tunes a single panel. Global colours and strengths are on the flashlight (**Settings**).
+
+Texture masks (UV0, red channel) are also supported, but only on meshes with a real UV unwrap. The Polygon Street Racer
+sedan's faces all map to single swatches of a colour atlas, so use mask regions on it.
+
+Other tools:
+- **Tools > CarExpert > UV Inspection > Add UV Flashlight To Player**: adds the flashlight to the player in the open scene.
+- **Tools > CarExpert > UV Inspection > Apply Demo Paint Conditions (Selected Sedan)**: applies the demo setup to a selected sedan.
+
+From code: `panel.Condition = PaintCondition.FullRepaint;`, `panel.IsRepaired`, `UVInspection.RegisteredPanels`, `flashlight.SetOn(true)`.
 
 ## Using a real car model
 
@@ -72,7 +118,9 @@ public class Horn : Interactable
 ```
 
 ## Notes
-- Highlighting adds one extra material to each renderer while focused. On meshes with
-  several submeshes, only the last submesh gets the highlight.
+- Highlighting and UV glow add extra materials to a renderer while active. On meshes with
+  several submeshes, only the last submesh gets them.
+- UV mask regions use the panel's object space. Don't mark car panels as **Static**: static batching
+  merges meshes into world space and breaks the masks.
 - The on-screen prompt uses OnGUI so it works without setup. For a styled UI, set
   `Draw Default Gui` off on `PlayerInteractor` and listen to its `FocusChanged` event.
