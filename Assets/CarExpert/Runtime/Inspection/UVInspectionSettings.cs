@@ -16,5 +16,7 @@ namespace CarExpert.Inspection
         [Min(0)] public float localRepaint = 0.45f;
         [Min(0)] public float fullRepaint = 0.75f;
         [Min(0)] public float bodyFiller = 1.5f;
+        [Tooltip("Paint sprayed with the paint gun (CarSurface) counts as a repaint and glows with the repaint colour.")]
+        [Min(0)] public float sprayedPaint = 0.75f;
     }
 }

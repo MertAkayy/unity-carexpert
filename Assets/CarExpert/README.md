@@ -133,6 +133,9 @@ Only cars with a **Car Surface** component react to the tools. Each car keeps it
   - **Foam** covers the car in foam, which loosens dirt (it removes very little on its own).
   - **Water** rinses foam away and removes dirt. It cleans much faster where you foamed first, and leaves the car wet.
 - Wet surfaces look darker and glossy, then dry over ~25 s. Untouched foam slowly settles.
+- **Under the UV light** (F), sprayed paint counts as a repaint and glows with the repaint color.
+  The glow scales with paint coverage, so thin coats glow less. Dirt or foam on top blocks it.
+  Strength: **Sprayed Paint** in the flashlight's Settings.
 
 ### How it works
 - `CarSurface` (on the car root) creates two small 3D textures that cover the car (~3 cm cells):
