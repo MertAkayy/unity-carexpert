@@ -20,6 +20,10 @@ on the older scripts in `Assets/Scripts`.
 | C / Left Ctrl | Crouch (hold) |
 | E | Interact with the highlighted object |
 | F | UV flashlight on / off |
+| 1 / 2 / 3 | Hands / Paint Gun / Washer |
+| Left mouse (hold) | Spray with the equipped tool |
+| R | Paint gun: next color |
+| Q / Right mouse | Washer: switch Foam / Water |
 | Esc / Left click | Release / capture the mouse |
 
 ## Scripts
@@ -39,6 +43,8 @@ on the older scripts in `Assets/Scripts`.
 | `Inspection/PanelPaintInspection` | Paint condition + masks for one body panel. |
 | `Inspection/PaintMaskRegion` | Soft 3D volume marking a local repaint or body filler area on a panel. |
 | `Resources/CarExpertUVFluorescence.shader` | Additive fluorescence overlay (URP). |
+| `Surface/CarSurface` + `Resources/CarSurfaceBrush.compute` + `Resources/CarExpertCarSurface.shader` | Per-car dirt / foam / wetness / sprayed paint. |
+| `Tools/PlayerToolbelt`, `SprayTool`, `PaintSprayGun`, `CarWasher` | Number-key toolbelt and the spray tools. |
 
 ## UV paint inspection
 
@@ -116,6 +122,34 @@ public class Horn : Interactable
     public override void Interact(PlayerInteractor interactor) => source.Play();
 }
 ```
+
+## Paint gun and car washer
+
+The demo scene has a second sedan, **Sedan_WashPaintTest**, to the right of the first one. It starts dirty.
+Only cars with a **Car Surface** component react to the tools. Each car keeps its own state, so the UV demo sedan stays clean.
+
+- **Paint Gun (2)**: hold LMB to spray; paint builds up the longer you hold. **R** cycles colors. Only body panels take paint (not glass, lights or tyres), and fresh paint covers dirt.
+- **Washer (3)**: **Q** or RMB switches mode.
+  - **Foam** covers the car in foam, which loosens dirt (it removes very little on its own).
+  - **Water** rinses foam away and removes dirt. It cleans much faster where you foamed first, and leaves the car wet.
+- Wet surfaces look darker and glossy, then dry over ~25 s. Untouched foam slowly settles.
+
+### How it works
+- `CarSurface` (on the car root) creates two small 3D textures that cover the car (~3 cm cells):
+  dirt / foam / wetness, and paint color / coverage. A compute shader (`CarSurfaceBrush.compute`) sprays into them.
+  This works on atlas-UV cars, where a texture painted onto the car's UVs can't hold paint or dirt.
+- A shared overlay material (`CarExpert/CarSurface`) is layered on the car's renderers via `RendererOverlays` and draws
+  paint, dirt, a wet sheen and foam on top. The car's own materials and textures are never modified.
+- Doors, hood and trunk keep their paint and dirt when opened, because each part samples the volume in its closed pose.
+
+### Setup on another car
+- **Tools > CarExpert > Wash & Paint > Add Test Sedan To Scene**: adds the test sedan to the open scene.
+- **Tools > CarExpert > Wash & Paint > Add Tools To Player**: adds the toolbelt, paint gun and washer to the player.
+- **Tools > CarExpert > Wash & Paint > Add Car Surface To Selected Car**: adds `CarSurface` to any car root.
+  Its **Renderers** name patterns pick which parts get dirt and which can be painted. Its **Start Dirt** sets how dirty the car starts.
+- `carSurface.ResetSurface()` (or the component's context menu) makes the car dirty again and removes sprayed paint.
+
+Notes: needs compute shader support (any DX11+ GPU). Thin panels share cells, so the inside of a door gets the same paint or dirt as its outside.
 
 ## Notes
 - Highlighting and UV glow add extra materials to a renderer while active. On meshes with
