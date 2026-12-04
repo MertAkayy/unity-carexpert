@@ -1,13 +1,14 @@
 // Rust repair patch, projected onto a body panel like a decal (see RustRepairSpot).
 // Mask texture: r = rust left, g = new paint, b = affected area.
-// Rust and sanded bare metal are drawn on top of the panel; painted parts become transparent again,
-// so the panel's own (original) material shows through.
+// Rust, sanded bare metal and the new paint (in the colour it was sprayed with, see _RustPaintTex)
+// are drawn on top of the panel.
 // Under the UV flashlight the restored paint fluoresces like any repaint.
 Shader "CarExpert/RustRepair"
 {
     Properties
     {
         _RustTex ("Mask (r rust, g paint, b area)", 2D) = "black" {}
+        _RustPaintTex ("Paint colour", 2D) = "black" {}
     }
 
     SubShader
@@ -43,6 +44,7 @@ Shader "CarExpert/RustRepair"
             float  _CE_UVSprayedPaint;
 
             TEXTURE2D(_RustTex); SAMPLER(sampler_RustTex);
+            TEXTURE2D(_RustPaintTex); SAMPLER(sampler_RustPaintTex);
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
             struct Varyings
@@ -119,17 +121,19 @@ Shader "CarExpert/RustRepair"
                 float3 rustCol = lerp(float3(0.78, 0.30, 0.05), float3(0.98, 0.52, 0.12), blotch); // orange range
                 rustCol = lerp(rustCol, float3(0.42, 0.16, 0.05), pits * 0.7);                   // brown pits
 
-                // 3. paint: restores the panel's ORIGINAL finish. Painted parts of the patch simply become
-                //    transparent, so the car's own material shows through (exact colour match), and the
-                //    painted share of the metal disappears with it.
+                // 3. paint: the colour the gun sprayed (lit as a matte coat, like other sprayed paint),
+                //    covering the painted share of the bare metal.
                 float paintA = saturate(paint);
                 float metalA = saturate(sanded - paintA);
+                // bilinear filtering blends with unpainted (black, a = 0) texels at the paint's edge: undo that
+                float4 pc = SAMPLE_TEXTURE2D(_RustPaintTex, sampler_RustPaintTex, uv);
+                float3 paintCol = pc.rgb / max(pc.a, 1e-3);
 
-                // Rust and metal sit side by side (never overlap): premultiplied sum.
+                // Rust, metal and paint sit side by side (never overlap): premultiplied sum.
                 // Rust keeps a minimum brightness so it still reads orange on panels in shade.
                 float3 rustLit = rustCol * (lighting * 0.45 + 0.8);
-                c = metalLit * metalA + rustLit * rust;
-                a = metalA + rust;
+                c = metalLit * metalA + rustLit * rust + paintCol * lighting * paintA;
+                a = metalA + rust + paintA;
 
                 // 4. UV light: fresh paint is a repaint and glows inside the beam
                 if (_CE_UVLightPos.w > 0.5 && paintA > 0.001)

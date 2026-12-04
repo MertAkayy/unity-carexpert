@@ -54,11 +54,12 @@ namespace CarExpert.Repair
         private static Material _overlay;
 
         private static readonly int TexId = Shader.PropertyToID("_RustTex");
+        private static readonly int ColorTexId = Shader.PropertyToID("_RustPaintTex");
         private static readonly int ObjToDecalId = Shader.PropertyToID("_RustObjToDecal");
         private static readonly int ObjToDecalDirId = Shader.PropertyToID("_RustObjToDecalDir");
 
-        private Texture2D _tex;
-        private Color32[] _pixels;
+        private Texture2D _tex, _colorTex;
+        private Color32[] _pixels, _colors;   // mask (rust, paint, area) / colour of the new paint
         private float[] _area, _rust, _paint;
         private int _w, _h;
         private float _areaSum, _rustStart, _rustSum, _paintSum;
@@ -127,11 +128,14 @@ namespace CarExpert.Repair
             _dirty = false;
             _tex.SetPixels32(_pixels);
             _tex.Apply(false);
+            _colorTex.SetPixels32(_colors);
+            _colorTex.Apply(false);
         }
 
         private void OnDestroy()
         {
             if (_tex != null) Destroy(_tex);
+            if (_colorTex != null) Destroy(_colorTex);
         }
 
         // ------------------------------------------------------------------ lookup
@@ -171,16 +175,24 @@ namespace CarExpert.Repair
             return touched;
         }
 
-        /// <summary>Paints the bare metal around a world point. Only works once the rust is gone.</summary>
-        public bool Paint(Vector3 worldPoint, float radiusMeters, float ratePerSecond, float dt)
+        /// <summary>Paints the bare metal around a world point with the given colour. Only works once the rust is gone.</summary>
+        public bool Paint(Vector3 worldPoint, float radiusMeters, float ratePerSecond, float dt, Color color)
         {
             if (!CanPaint || !Contains(worldPoint, out var uv)) return false;
 
+            _brushColor = color;
             Brush(uv, radiusMeters, BrushMode.Paint, ratePerSecond * dt);
 
             if (PaintProgress >= paintDoneAt)
             {
-                for (int i = 0; i < _paint.Length; i++) _paint[i] = _area[i];
+                // Fill the last unpainted bits with the colour in use.
+                Color32 c = color;
+                c.a = 255;
+                for (int i = 0; i < _paint.Length; i++)
+                {
+                    if (_paint[i] < 0.01f) _colors[i] = c;
+                    _paint[i] = _area[i];
+                }
                 _paintSum = _areaSum;
                 RefreshAllPixels();
                 CurrentStage = Stage.Repaired;
@@ -214,6 +226,7 @@ namespace CarExpert.Repair
             {
                 _rust[i] = _area[i];
                 _paint[i] = 0f;
+                _colors[i] = default;
                 _rustSum += _rust[i];
             }
             _rustStart = _rustSum;
@@ -235,6 +248,7 @@ namespace CarExpert.Repair
             _rust = new float[n];
             _paint = new float[n];
             _pixels = new Color32[n];
+            _colors = new Color32[n];
             _areaSum = 0f;
 
             // 1) A "corrosion field" per pixel: noise dominates, a centre bias keeps it roughly in the middle,
@@ -294,6 +308,13 @@ namespace CarExpert.Repair
                 wrapMode = TextureWrapMode.Clamp,
                 filterMode = FilterMode.Bilinear,
             };
+            if (_colorTex != null) Destroy(_colorTex);
+            _colorTex = new Texture2D(_w, _h, TextureFormat.RGBA32, false, false) // sRGB: palette colours
+            {
+                name = $"Rust Paint Colour ({name})",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
             ResetRust();
         }
 
@@ -313,6 +334,7 @@ namespace CarExpert.Repair
             + Mathf.PerlinNoise(x * 4.3f - 31.7f, y * 4.3f + 5.9f) * 0.15f;
 
         private enum BrushMode { Sand, Paint }
+        private Color _brushColor = Color.white;
 
         /// <summary>Applies a soft round brush in mask space. Returns true if any pixel changed.</summary>
         private bool Brush(Vector2 uv, float radiusMeters, BrushMode mode, float amount)
@@ -347,10 +369,18 @@ namespace CarExpert.Repair
                 else
                 {
                     float target = _area[i], before = _paint[i];
-                    if (before >= target) continue;
                     float after = Mathf.Min(target, before + amount * f);
                     _paint[i] = after;
                     _paintSum += after - before;
+
+                    // Colour: fresh metal takes the new colour outright; existing paint is coated over gradually
+                    // (so switching colours mid-job recolours the parts you spray again).
+                    Color32 target32 = _brushColor;
+                    target32.a = 255;
+                    Color32 cur = _colors[i];
+                    Color32 next = before < 0.01f ? target32 : Color32.Lerp(cur, target32, Mathf.Clamp01(amount * f * 2f));
+                    if (after == before && next.Equals(cur)) continue;
+                    _colors[i] = next;
                 }
                 _pixels[i] = Pack(i);
                 changed = true;
@@ -392,6 +422,7 @@ namespace CarExpert.Repair
 
             _block ??= new MaterialPropertyBlock();
             _block.SetTexture(TexId, _tex);
+            _block.SetTexture(ColorTexId, _colorTex);
             _block.SetMatrix(ObjToDecalId, objToDecal);
             _block.SetMatrix(ObjToDecalDirId, objToDecalDir);
             RendererOverlays.Add(panelRenderer, this, _overlay, _block);

@@ -108,7 +108,7 @@ namespace CarExpert.Tools
             var spot = RustRepairSpot.Find(hit);
             if (spot != null && spot.CurrentStage != RustRepairSpot.Stage.Repaired)
             {
-                if (spot.CanPaint) spot.Paint(hit.point, brush.RadiusMeters, paintRate, deltaTime);
+                if (spot.CanPaint) spot.Paint(hit.point, brush.RadiusMeters, paintRate, deltaTime, Current.color);
                 return;
             }
             base.OnSprayHit(hit, brush, deltaTime);
