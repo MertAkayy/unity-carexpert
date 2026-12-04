@@ -162,14 +162,14 @@ Notes: needs compute shader support (any DX11+ GPU). Thin panels share cells, so
 
 Loop: **rusty panel → sand (4) → bare metal → paint (2) → repaired**.
 
-Test car: **Sedan_RustRepairTest**, a clean sedan (no dirt) left of the UV demo sedan, with rust on its **front right door**.
+Test car: **Sedan_RustRepairTest**, a clean sedan (no dirt) left of the UV demo sedan, with a rust patch on a **random panel** (a door, the hood or the trunk) at a random spot, re-rolled every Play.
 Add it to the open scene with **Tools > CarExpert > Rust Repair > Add Clean Rust Test Sedan To Scene**, which also gives
 the player any missing tools. **Build Demo Scene** includes it.
 
 1. Equip the **Orbital Sander (4)**, go up close and hold **LMB** on the rust. The sander moves onto the contact point.
    Rust fades gradually under the pad and reveals bare metal with sanding swirls. Only the rusty area responds.
 2. When the rust is gone (bar reaches 100%), equip the **Paint Gun (2)** and spray the bare metal.
-   Painting restores the panel's own original finish (an exact color match, whatever gun color is selected), and the metal disappears.
+   The patch takes the selected gun color (pick **Factory Charcoal** to match the car), and the metal disappears.
    Until the rust is gone the gun does nothing there.
 3. Full coverage = **repaired**. Under the UV light the fresh paint glows like any repaint.
 
@@ -180,6 +180,8 @@ A progress bar under the crosshair shows sanding / painting progress while you a
   It's placed at the panel's center, facing the way the Scene view camera looks.
 - Move and scale it like a decal. Its X/Y size is the patch size, and its **+Z must point into the panel** (the gizmo line shows +Z).
 - Set **Display Name** (shown in the progress bar). No color setup is needed: painting reveals the panel's own material.
+- **Random Placement Every Play** (on by default) moves the patch to a random panel matching **Decayable Part Pattern**
+  (doors, hood, trunk) at a random spot where the whole patch fits; panels without a patch are preferred.
 - The rust gets a **new random shape and size every Play** (turn off **New Shape Every Play** to use the fixed **Seed**).
   In Play mode, the component's context menu **Reset Rust (New Shape)** re-rolls it instantly. **Coverage** and **Edge Noise** shape the patch.
 - Optional: `onRustRemoved` / `onRepaired` events and `ResetRust()` are available for game logic.

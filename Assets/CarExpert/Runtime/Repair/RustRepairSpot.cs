@@ -40,6 +40,12 @@ namespace CarExpert.Repair
 
         private float _seed, _coverage;
 
+        [Header("Placement")]
+        [Tooltip("Every time Play starts (and on 'Reset Rust (New Shape)'), move the patch to a random decayable panel of the car, at a random spot where it fits.")]
+        [SerializeField] private bool randomPlacementEveryPlay = true;
+        [Tooltip("Regex on GameObject names: which panels can rust (each needs a Renderer and a Collider).")]
+        [SerializeField] private string decayablePartPattern = @"_Door_(LF|LR|RF|RR)$|_Bonnet_01$|_Boot$";
+
         [Header("Completion")]
         [Tooltip("Rust removal counts as complete at this fraction (the last specks are cleared automatically).")]
         [Range(0.8f, 1f)] [SerializeField] private float sandDoneAt = 0.9f;
@@ -81,6 +87,7 @@ namespace CarExpert.Repair
         {
             if (panelRenderer == null && transform.parent != null)
                 panelRenderer = transform.parent.GetComponent<Renderer>();
+            if (randomPlacementEveryPlay) PlaceRandomly();
             PickShape();
             BuildMask();
         }
@@ -210,9 +217,10 @@ namespace CarExpert.Repair
             newShapeEveryPlay = true;
             PickShape();
             newShapeEveryPlay = keep;
+            if (panelRenderer != null) RendererOverlays.Remove(panelRenderer, this);
+            if (randomPlacementEveryPlay) PlaceRandomly();
             if (_tex != null) Destroy(_tex);
             BuildMask();
-            if (panelRenderer != null) RendererOverlays.Remove(panelRenderer, this);
             Attach();
         }
 
@@ -233,6 +241,124 @@ namespace CarExpert.Repair
             _paintSum = 0f;
             CurrentStage = Stage.Rusty;
             RefreshAllPixels();
+        }
+
+        // ------------------------------------------------------------------ random placement
+
+        /// <summary>
+        /// Moves the patch onto a random decayable panel (doors, hood, trunk) at a random spot on its outer face
+        /// where the whole patch lies on the panel. Panels without a rust spot yet are preferred.
+        /// Keeps the current placement if nothing suitable is found.
+        /// </summary>
+        private void PlaceRandomly()
+        {
+            var surface = GetComponentInParent<CarSurface>();
+            Transform car = surface != null ? surface.transform : transform.root;
+            var regex = new System.Text.RegularExpressions.Regex(decayablePartPattern);
+
+            var free = new List<(Renderer r, Collider c)>();
+            var taken = new List<(Renderer r, Collider c)>();
+            foreach (var r in car.GetComponentsInChildren<Renderer>(true))
+            {
+                if (!regex.IsMatch(r.name)) continue;
+                var c = r.GetComponent<Collider>();
+                if (c == null) continue;
+                bool used = false;
+                foreach (var other in All)
+                    if (other != this && other.panelRenderer == r) { used = true; break; }
+                (used ? taken : free).Add((r, c));
+            }
+            Shuffle(free);
+            Shuffle(taken);
+            free.AddRange(taken);
+            if (free.Count == 0) return;
+
+            // World size of the patch stays the same wherever it goes.
+            Vector3 size = transform.lossyScale;
+            var carBounds = new Bounds(car.position, Vector3.zero);
+            foreach (var r in car.GetComponentsInChildren<Renderer>()) carBounds.Encapsulate(r.bounds);
+            Vector3 carCenter = carBounds.center;
+
+            foreach (var (r, c) in free)
+            {
+                // Outer face direction: doors face sideways, hood and trunk face up.
+                bool isDoor = r.name.Contains("_Door_");
+                Vector3 outward = isDoor
+                    ? car.right * Mathf.Sign(Vector3.Dot(c.bounds.center - carCenter, car.right))
+                    : car.up;
+
+                if (TryFindSpot(c, outward, car, size, out var point, out var normal))
+                {
+                    Vector3 upHint = Mathf.Abs(Vector3.Dot(normal, car.up)) > 0.7f ? car.forward : car.up;
+                    var rot = Quaternion.LookRotation(-normal, upHint);            // +Z into the panel
+                    rot = Quaternion.AngleAxis(Random.Range(-25f, 25f), normal) * rot; // a little random tilt
+
+                    transform.SetParent(r.transform, true);
+                    transform.SetPositionAndRotation(point, rot);
+                    Vector3 ps = r.transform.lossyScale;
+                    transform.localScale = new Vector3(size.x / ps.x, size.y / ps.y, size.z / ps.z);
+
+                    panelRenderer = r;
+                    displayName = PanelLabel(r.name);
+                    return;
+                }
+            }
+        }
+
+        private static bool TryFindSpot(Collider c, Vector3 outward, Transform car, Vector3 size,
+                                        out Vector3 point, out Vector3 normal)
+        {
+            point = default; normal = default;
+            Bounds b = c.bounds;
+            float reach = b.extents.magnitude * 2f + 1f;
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                var target = new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Random.Range(b.min.z, b.max.z));
+                if (!c.Raycast(new Ray(target + outward * reach, -outward), out var hit, reach * 2f)) continue;
+                if (Vector3.Dot(hit.normal, outward) < 0.6f) continue;       // flat-ish outer face only
+
+                // The whole patch must lie on this panel: probe its corners and edge midpoints.
+                Vector3 upHint = Mathf.Abs(Vector3.Dot(hit.normal, car.up)) > 0.7f ? car.forward : car.up;
+                Vector3 tx = Vector3.Cross(upHint, hit.normal).normalized;
+                Vector3 ty = Vector3.Cross(hit.normal, tx);
+                float hx = Mathf.Abs(size.x) * 0.5f, hy = Mathf.Abs(size.y) * 0.5f;
+                bool fits = true;
+                for (int i = 0; i < 8 && fits; i++)
+                {
+                    float ax = i < 4 ? (i % 2 == 0 ? -1f : 1f) : (i == 4 ? -1f : i == 5 ? 1f : 0f);
+                    float ay = i < 4 ? (i < 2 ? -1f : 1f) : (i < 6 ? 0f : i == 6 ? -1f : 1f);
+                    Vector3 probe = hit.point + tx * (ax * hx) + ty * (ay * hy);
+                    if (!c.Raycast(new Ray(probe + hit.normal * 0.3f, -hit.normal), out var h2, 0.6f)
+                        || Vector3.Dot(h2.normal, hit.normal) < 0.75f)
+                        fits = false;
+                }
+                if (!fits) continue;
+
+                point = hit.point;
+                normal = hit.normal;
+                return true;
+            }
+            return false;
+        }
+
+        private static string PanelLabel(string partName)
+        {
+            if (partName.EndsWith("_Door_LF")) return "Front Left Door";
+            if (partName.EndsWith("_Door_LR")) return "Rear Left Door";
+            if (partName.EndsWith("_Door_RF")) return "Front Right Door";
+            if (partName.EndsWith("_Door_RR")) return "Rear Right Door";
+            if (partName.Contains("_Bonnet")) return "Hood";
+            if (partName.Contains("_Boot")) return "Trunk";
+            return partName;
+        }
+
+        private static void Shuffle<T>(List<T> list)
+        {
+            for (int i = list.Count - 1; i > 0; i--)
+            {
+                int j = Random.Range(0, i + 1);
+                (list[i], list[j]) = (list[j], list[i]);
+            }
         }
 
         // ------------------------------------------------------------------ internals
