@@ -17,6 +17,8 @@ namespace CarExpert.Tools
         [Tooltip("How fast it dries the surface (per second).")]
         [SerializeField] private float dryRate = 1.5f;
 
+        private Camera _cam;
+
         protected override SurfaceBrush GetBrush(out Color particleColor)
         {
             particleColor = new Color(1f, 0.55f, 0.2f, 0.25f);
@@ -29,6 +31,15 @@ namespace CarExpert.Tools
         {
             var films = CarFilms.For(hit.collider);
             if (films != null) films.Heat(hit.point, brush.RadiusMeters, heatRate * deltaTime);
+
+            // body parts without a collider (pillars, roof rails) in front of what the spray hit
+            if (_cam == null) _cam = GetComponentInParent<Camera>();
+            if (_cam != null && CarFilms.RaycastShells(new Ray(_cam.transform.position, _cam.transform.forward), hit.distance + 0.01f,
+                    out var shell, out var shellPoint, out _))
+            {
+                var shellFilms = CarFilms.For(shell);
+                if (shellFilms != null) shellFilms.Heat(shellPoint, brush.RadiusMeters, heatRate * deltaTime);
+            }
             base.OnSprayHit(hit, brush, deltaTime); // dries the car under the hot spot
         }
 
