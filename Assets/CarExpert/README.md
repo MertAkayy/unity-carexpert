@@ -174,6 +174,11 @@ the player any missing tools. **Build Demo Scene** includes it.
    Until the rust is gone the gun does nothing there.
 3. Full coverage = **repaired**. Under the UV light the fresh paint glows like any repaint.
 
+The sander works **anywhere on the body** too. Under the pad it takes off, in order: dirt, sprayed paint, then the
+factory paint, down to **bare grey metal** (with a primer-grey feathered edge). Paint it again with the Paint Gun (2).
+On a painted or repaired rust patch it strips the new paint back to bare metal, ready to repaint in any color.
+Tune the speeds with **Paint Strip Rate** and **Metal Expose Rate** on the Orbital Sander.
+
 A progress bar under the crosshair shows sanding / painting progress while you aim at the patch.
 
 ### Adding rust to another panel
