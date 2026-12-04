@@ -46,6 +46,7 @@ on the older scripts in `Assets/Scripts`.
 | `Surface/CarSurface` + `Resources/CarSurfaceBrush.compute` + `Resources/CarExpertCarSurface.shader` | Per-car dirt / foam / wetness / sprayed paint. |
 | `Tools/PlayerToolbelt`, `SprayTool`, `PaintSprayGun`, `CarWasher` | Number-key toolbelt and the spray tools. |
 | `Tools/OrbitalSander`, `Repair/RustRepairSpot`, `Resources/CarExpertRustRepair.shader` | Rust repair: sand → bare metal → paint. |
+| `Driving/*` | Test drive: `VehicleDriveController` (WheelCollider physics, automatic P/R/N/D), `VehicleDriveInput`, `SteeringWheelAnimator`, `DashboardGauges`, `DriverCamera`, `TestDriveHud`, `TestDriveSession` / `TestDriveLauncher` (garage ↔ test drive). |
 
 ## UV paint inspection
 
@@ -191,6 +192,37 @@ A progress bar under the crosshair shows sanding / painting progress while you a
 How it works: each spot keeps a small mask texture (rust left / paint / area, ~300 px per meter) on the CPU,
 so progress is exact. A shared overlay (`CarExpert/RustRepair`) projects it onto the panel like a decal, only on faces
 looking out of the panel. The panel's own material is never changed.
+
+## Test drive
+
+Take the garage sedan for a drive on a ~2 km test track, from the driver's seat.
+
+**Setup (once):** **Tools > CarExpert > Test Drive > Build Test Drive Scene**. It creates
+`Scenes/TestDriveScene.unity` (track, roadside, the same `CarExpert_Sedan` prefab set up for driving) and adds both
+scenes to the build settings. Re-run it after changing the sedan prefab.
+
+**In the garage:** look at any sedan (within ~4 m) and press **T**. The garage is kept in memory (switched off, not
+unloaded), so paint, dirt, rust progress, open doors and your position are exactly as you left them when you come back.
+You can also open `TestDriveScene` and press Play directly; leaving then loads the garage scene.
+
+| Key | Action |
+|---|---|
+| W / ↑ | Accelerate (selects D from P / N / R when stopped) |
+| S / ↓ | Brake; hold at a standstill to select R, then reverse |
+| A D / ← → | Steer (gradual, less lock at speed) |
+| Space | Handbrake (rear wheels) |
+| N / P | Neutral / Park (park only when stopped) |
+| Right mouse | Look around (eases back to the road) |
+| H | Hide / show the controls panel |
+| T / Esc | Back to the garage |
+
+- **Camera:** fixed at the driver's eye point (`Driver Eye` on the car), so the dashboard never swims; subtle head
+  sway with acceleration, braking and cornering, plus a light road vibration that grows with speed (`DriverCamera`).
+- **Steering wheel:** turns about its real column axis, found from the wheel mesh by the builder (cyan gizmo on
+  `SteeringWheelAnimator`). Angle = front wheel angle × steering ratio (14), smoothed, and it re-centres when released.
+- **Gauges:** the left dial shows RPM and the right dial shows speed (`DashboardGauges`).
+- **Car:** front-wheel drive, ~1300 kg, top speed 130 km/h (reverse 25), automatic gearbox (gear number shown in D).
+  Tune on `VehicleDriveController`.
 
 ## Notes
 - Highlighting and UV glow add extra materials to a renderer while active. On meshes with
