@@ -250,6 +250,92 @@ namespace CarExpert.Customization
             r != null && _wrapRx != null && _wrapRx.IsMatch(r.name) && !_notWrapRx.IsMatch(r.name) && !UsesMaterial(r, _notWrapMatRx)
             && r.transform != transform;
 
+        // ------------------------------------------------------------------ shell aim
+        // Some body parts have their collider switched off (the sedan's Main_Body: pillars, roof rails, the sail
+        // panel between the rear door and fender), so physics rays pass straight through them. These are hit
+        // against their mesh instead.
+
+        private static readonly List<CarFilms> All = new();
+        private struct ShellMesh { public Renderer renderer; public Vector3[] verts; public int[] tris; }
+        private List<ShellMesh> _shells;
+
+        private void OnEnable() { if (!All.Contains(this)) All.Add(this); }
+        private void OnDisable() => All.Remove(this);
+
+        private void BuildShells()
+        {
+            _shells = new List<ShellMesh>();
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (!IsWrappable(r)) continue;
+                if (r.TryGetComponent<Collider>(out var c) && c.enabled) continue;
+                if (!r.TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+                _shells.Add(new ShellMesh { renderer = r, verts = mf.sharedMesh.vertices, tris = mf.sharedMesh.triangles });
+            }
+        }
+
+        /// <summary>Nearest hit on a collider-less wrappable body part of ANY car, closer than maxDistance.</summary>
+        public static bool RaycastShells(Ray ray, float maxDistance, out Renderer renderer, out Vector3 point, out float distance)
+        {
+            renderer = null; point = default; distance = maxDistance;
+            foreach (var films in All)
+                if (films != null && films.RaycastShell(ray, distance, out var r, out var p, out var d))
+                {
+                    renderer = r; point = p; distance = d;
+                }
+            return renderer != null;
+        }
+
+        public bool RaycastShell(Ray ray, float maxDistance, out Renderer renderer, out Vector3 point, out float distance)
+        {
+            renderer = null; point = default; distance = maxDistance;
+            if (_shells == null) BuildShells();
+            foreach (var s in _shells)
+            {
+                if (s.renderer == null || !s.renderer.enabled || !s.renderer.gameObject.activeInHierarchy) continue;
+                if (!s.renderer.bounds.IntersectRay(ray, out float enter) || enter > distance) continue;
+                if (!RaycastMesh(s, ray, distance, out float t, out _)) continue;
+                renderer = s.renderer; distance = t; point = ray.GetPoint(t);
+            }
+            return renderer != null;
+        }
+
+        /// <summary>Ray vs one shell mesh (both faces). Distance and normal in world space.</summary>
+        private static bool RaycastMesh(ShellMesh s, Ray ray, float maxDistance, out float distance, out Vector3 normal)
+        {
+            var tr = s.renderer.transform;
+            Vector3 o = tr.InverseTransformPoint(ray.origin);
+            Vector3 d = tr.InverseTransformVector(ray.direction.normalized); // affine: t stays in world metres
+            distance = maxDistance; normal = default;
+            bool hit = false;
+            var v = s.verts; var t = s.tris;
+            for (int i = 0; i + 2 < t.Length; i += 3)
+            {
+                Vector3 a = v[t[i]], e1 = v[t[i + 1]] - a, e2 = v[t[i + 2]] - a;
+                Vector3 pv = Vector3.Cross(d, e2);
+                float det = Vector3.Dot(e1, pv);
+                if (det > -1e-9f && det < 1e-9f) continue;
+                float inv = 1f / det;
+                Vector3 tv = o - a;
+                float u = Vector3.Dot(tv, pv) * inv;
+                if (u < 0f || u > 1f) continue;
+                Vector3 qv = Vector3.Cross(tv, e1);
+                float w = Vector3.Dot(d, qv) * inv;
+                if (w < 0f || u + w > 1f) continue;
+                float dist = Vector3.Dot(e2, qv) * inv;
+                if (dist <= 1e-4f || dist >= distance) continue;
+                distance = dist;
+                normal = Vector3.Cross(e1, e2);
+                hit = true;
+            }
+            if (hit)
+            {
+                normal = tr.TransformDirection(normal).normalized;
+                if (Vector3.Dot(normal, ray.direction) > 0f) normal = -normal;
+            }
+            return hit;
+        }
+
         public bool IsTintable(Renderer r) =>
             r != null && _tintRx != null && _tintRx.IsMatch(r.name) && !_notTintRx.IsMatch(r.name);
 
@@ -361,7 +447,10 @@ namespace CarExpert.Customization
         {
             w.bubbleCount = 0;
             var col = w.renderer.GetComponent<Collider>();
-            if (col == null) return;
+            if (col != null && !col.enabled) col = null;
+            if (_shells == null) BuildShells();
+            int shell = _shells.FindIndex(s => s.renderer == w.renderer);
+            if (col == null && shell < 0) return;
             int target = Random.Range(bubbleCount.x, bubbleCount.y + 1);
             Bounds b = w.renderer.bounds;
             Vector3 center = transform.TransformPoint(_carBounds.center);
@@ -370,9 +459,20 @@ namespace CarExpert.Customization
             {
                 var p = new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Random.Range(b.min.z, b.max.z));
                 Vector3 outward = (p - center).normalized;
-                if (!col.Raycast(new Ray(p + outward * 2f, -outward), out var hit, 4f)) continue;
-                if (Vector3.Dot(hit.normal, outward) < 0.25f) continue;
-                w.bubbles[w.bubbleCount] = (Vector4)w.renderer.transform.InverseTransformPoint(hit.point);
+                var probe = new Ray(p + outward * 2f, -outward);
+                Vector3 hitPoint, hitNormal;
+                if (col != null)
+                {
+                    if (!col.Raycast(probe, out var hit, 4f)) continue;
+                    hitPoint = hit.point; hitNormal = hit.normal;
+                }
+                else
+                {
+                    if (!RaycastMesh(_shells[shell], probe, 4f, out float dist, out hitNormal)) continue;
+                    hitPoint = probe.GetPoint(dist);
+                }
+                if (Vector3.Dot(hitNormal, outward) < 0.25f) continue;
+                w.bubbles[w.bubbleCount] = (Vector4)w.renderer.transform.InverseTransformPoint(hitPoint);
                 w.bubbles[w.bubbleCount].w = Random.Range(bubbleRadius.x, bubbleRadius.y) / scale;
                 w.remaining[w.bubbleCount] = 1f;
                 w.bubbleCount++;

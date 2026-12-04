@@ -21,6 +21,8 @@ namespace CarExpert.Tools
         private int _film;
         private bool _hasAim;
         private RaycastHit _aim;
+        private Vector3 _aimPoint;
+        private bool _onShell;
         private Renderer _panel;
         private CarFilms _films;
         private Renderer _working;      // panel being wrapped / peeled this hold
@@ -60,6 +62,16 @@ namespace CarExpert.Tools
 
             _hasAim = PlayerAim.Raycast(aimCamera, transform.root, reach, _hits, out _aim);
             _panel = _hasAim ? _aim.collider.GetComponent<Renderer>() : null;
+            _aimPoint = _hasAim ? _aim.point : default;
+            _onShell = false;
+            // body parts without an active collider (pillars, roof rails...) are hit against their mesh
+            if (aimCamera != null && CarFilms.RaycastShells(new Ray(aimCamera.transform.position, aimCamera.transform.forward),
+                    _hasAim ? _aim.distance : reach, out var shell, out var shellPoint, out _))
+            {
+                _panel = shell;
+                _aimPoint = shellPoint;
+                _onShell = true;
+            }
             _films = _panel != null ? CarFilms.For(_panel) : null;
             if (_films != null && !_films.IsWrappable(_panel)) { _films = null; }
 
@@ -79,14 +91,14 @@ namespace CarExpert.Tools
                     _message = "Already wrapped. Hold [RMB] to peel it first.";
                     return;
                 }
-                if (RustRepairSpot.Find(_aim) is { CurrentStage: not RustRepairSpot.Stage.Repaired })
+                if (!_onShell && RustRepairSpot.Find(_aim) is { CurrentStage: not RustRepairSpot.Stage.Repaired })
                 {
                     _message = "Repair the rust before wrapping this panel.";
                     return;
                 }
                 _working = _panel;
                 _peeling = false;
-                _progress = _films.WrapStep(_panel, _film, _aim.point, Time.deltaTime);
+                _progress = _films.WrapStep(_panel, _film, _aimPoint, Time.deltaTime);
                 if (_progress >= 1f) _working = null; // done: keep it
             }
             else if (rmb && !lmb)
@@ -94,7 +106,7 @@ namespace CarExpert.Tools
                 if (!_films.IsWrapped(_panel) && _working != _panel) return;
                 _working = _panel;
                 _peeling = true;
-                _progress = _films.PeelStep(_panel, _aim.point, Time.deltaTime);
+                _progress = _films.PeelStep(_panel, _aimPoint, Time.deltaTime);
                 if (_progress >= 1f) _working = null;
             }
         }
