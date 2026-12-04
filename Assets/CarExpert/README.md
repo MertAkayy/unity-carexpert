@@ -22,7 +22,8 @@ on the older scripts in `Assets/Scripts`.
 | F | UV flashlight on / off |
 | 1 / 2 / 3 / 4 | Hands / Paint Gun / Washer / Orbital Sander |
 | Left mouse (hold) | Spray with the equipped tool |
-| R / Shift+R / mouse wheel | Paint gun: next / previous color (20 colors) |
+| R / Shift+R | Paint gun: next / previous color (20 colors) |
+| Mouse wheel | Paint gun / washer: spray size (a ring on the car previews the area) |
 | Q / Right mouse | Washer: switch Foam / Water |
 | Esc / Left click | Release / capture the mouse |
 
@@ -132,7 +133,9 @@ Only cars with a **Car Surface** component react to the paint gun and washer. Ea
 In the demo scene every sedan has one: the wash test sedan starts dirty, the others start clean (**Start Dirt** = 0) but can be painted.
 For an existing scene, **Tools > CarExpert > Wash & Paint > Make All Sedans Paintable (Clean)** adds a clean Car Surface to every sedan that lacks one.
 
-- **Paint Gun (2)**: hold LMB to spray; paint builds up the longer you hold. 20 colors: **R** / **Shift+R** / mouse wheel.
+- **Paint Gun (2)**: hold LMB to spray; paint builds up the longer you hold. 20 colors: **R** / **Shift+R**.
+  **Mouse wheel** makes the spray bigger or smaller (paint gun and washer); a ring on the car shows the area it will cover
+  before you spray (paint color for the gun, white for foam, blue for water).
   The first one, **Factory Charcoal** rgb(53, 56, 60), is the sedan's original color. Use your own list via **Custom Palette** on the gun. Only body panels take paint (not glass, lights or tyres), and fresh paint covers dirt.
 - **Washer (3)**: **Q** or RMB switches mode.
   - **Foam** covers the car in foam, which loosens dirt (it removes very little on its own).

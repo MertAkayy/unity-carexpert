@@ -6,7 +6,8 @@ using UnityEngine.InputSystem;
 namespace CarExpert.Tools
 {
     /// <summary>
-    /// Paint spray gun. Hold left mouse to spray paint; R picks the next colour.
+    /// Paint spray gun. Hold left mouse to spray paint; R / Shift+R pick the next / previous colour,
+    /// the mouse wheel sets the spray size (see <see cref="SprayTool"/>).
     /// Paint builds up the longer you spray a spot. Only body panels take paint (not glass, lights, tyres).
     /// </summary>
     public class PaintSprayGun : SprayTool
@@ -63,22 +64,22 @@ namespace CarExpert.Tools
 
         private void Reset() => SpreadPerMeter = 0.08f;
 
+        // ring in the paint colour, lifted toward white when the colour is too dark to see on the car
+        protected override Color PreviewColor(Color sprayColor)
+        {
+            float lum = sprayColor.r * 0.3f + sprayColor.g * 0.59f + sprayColor.b * 0.11f;
+            return lum < 0.35f ? Color.Lerp(sprayColor, Color.white, 0.55f) : sprayColor;
+        }
+
         protected override void Update()
         {
             if (IsEquipped)
             {
-                // R = next, Shift+R = previous, mouse wheel = scroll through the colours.
+                // R = next, Shift+R = previous colour (the mouse wheel sizes the spray).
                 int step = 0;
                 var keyboard = Keyboard.current;
                 if (keyboard != null && keyboard[nextColorKey].wasPressedThisFrame)
                     step = keyboard.shiftKey.isPressed ? -1 : 1;
-                var mouse = Mouse.current;
-                if (mouse != null && Cursor.lockState == CursorLockMode.Locked)
-                {
-                    float wheel = mouse.scroll.ReadValue().y;
-                    if (wheel > 0.01f) step = -1;
-                    else if (wheel < -0.01f) step = 1;
-                }
                 if (step != 0)
                 {
                     int n = Palette.Length;
@@ -132,7 +133,7 @@ namespace CarExpert.Tools
             GUI.DrawTexture(new Rect(area.x, area.y + 4f, 16f, 16f), Texture2D.whiteTexture);
             GUI.color = prev;
             GUI.Label(new Rect(area.x + 22f, area.y, area.width - 22f, area.height),
-                $"Color: {Current.name} ({_index + 1}/{Palette.Length})   [{nextColorKey} / Shift+{nextColorKey} / wheel] change color   [LMB] spray");
+                $"Color: {Current.name} ({_index + 1}/{Palette.Length})   Size: {CurrentRadius * 100f:F0} cm   [{nextColorKey} / Shift+{nextColorKey}] color   [wheel] size   [LMB] spray");
         }
     }
 }
