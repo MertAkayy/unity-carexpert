@@ -69,7 +69,11 @@ namespace CarExpert.Tools
             bool held = mouse != null && mouse.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked;
 
             bool grinding = false;
-            if (held && _hasAim)
+            // a vinyl film covers the panel: nothing to sand until it's peeled
+            var films = _hasAim ? _aim.collider.GetComponentInParent<Customization.CarFilms>() : null;
+            bool wrapped = films != null && films.HasWrap(_aim.collider.GetComponent<Renderer>());
+
+            if (held && _hasAim && !wrapped)
             {
                 var spot = RustRepairSpot.Find(_aim);
                 bool onRust = spot != null && spot.TouchesArea(_aim.point, padRadius);

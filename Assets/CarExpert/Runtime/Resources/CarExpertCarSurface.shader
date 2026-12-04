@@ -40,6 +40,7 @@ Shader "CarExpert/CarSurface"
             float  _SurfCabinTest;   // 1 = this renderer contains cabin interior (body shell)
             float4 _SurfCabinMin;    // cabin box, volume uvw space
             float4 _SurfCabinMax;
+            float  _SurfWrapped;     // 1 = a vinyl film covers this part: no paint / bare metal (CarFilms)
 
             // UV flashlight globals (set by UVFlashlight, shared with CarExpertUVFluorescence)
             float4 _CE_UVLightPos;      // xyz pos, w = 1 when on
@@ -123,7 +124,8 @@ Shader "CarExpert/CarSurface"
 
                 // 0. bare metal where the sander went through the factory paint: steel grey, sanding swirls,
                 //    a sharp highlight, and a slightly feathered edge where the paint layers were cut.
-                float metal = saturate(s.a * 1.6 - 0.15) * _SurfPaintable;
+                float uncovered = 1.0 - saturate(_SurfWrapped);
+                float metal = saturate(s.a * 1.6 - 0.15) * _SurfPaintable * uncovered;
                 if (metal > 0.001)
                 {
                     float swirl = Noise(i.positionOS * 160.0) * 0.6 + Noise(i.positionOS * 45.0) * 0.4;
@@ -131,12 +133,12 @@ Shader "CarExpert/CarSurface"
                     float3 metalLit = steel * (lighting * 0.7 + 0.15) + mainLight.color * pow(saturate(dot(n, h)), 40.0) * 0.6;
                     // feathered rim: primer-grey ring around the metal (paint layers cut through)
                     float rim = saturate(s.a * 4.0) * (1.0 - metal);
-                    Over(c, a, float3(0.36, 0.36, 0.35) * lighting, rim * 0.85 * _SurfPaintable);
+                    Over(c, a, float3(0.36, 0.36, 0.35) * lighting, rim * 0.85 * _SurfPaintable * uncovered);
                     Over(c, a, metalLit, metal);
                 }
 
                 // 1. sprayed paint (opaque-ish, lit like a matte coat)
-                float paintA = saturate(p.a) * _SurfPaintable;
+                float paintA = saturate(p.a) * _SurfPaintable * (1.0 - saturate(_SurfWrapped));
                 Over(c, a, p.rgb * lighting, paintA);
 
                 // 2. dirt: blotchy grime

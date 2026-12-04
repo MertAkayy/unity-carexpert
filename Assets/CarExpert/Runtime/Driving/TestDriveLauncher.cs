@@ -29,13 +29,16 @@ namespace CarExpert.Driving
             var kb = Keyboard.current;
             if (_aimingAtCar && kb != null && kb[key].wasPressedThisFrame)
             {
-                TestDriveSession.EnterFromGarage(gameObject.scene);
+                TestDriveSession.EnterFromGarage(gameObject.scene, _carRoot);
                 if (TestDriveSession.LastError != null) _messageUntil = Time.unscaledTime + 5f;
             }
         }
 
+        private Transform _carRoot;
+
         private bool LookingAtCar()
         {
+            _carRoot = null;
             var ray = new Ray(_cam.transform.position, _cam.transform.forward);
             int n = Physics.RaycastNonAlloc(ray, _hits, reach, ~0, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
@@ -47,7 +50,12 @@ namespace CarExpert.Driving
             }
             if (hitT == null) return false;
             for (var t = hitT; t != null; t = t.parent)
-                if (t.GetComponentInChildren<VehicleWindow>(true) != null) return true;
+                if (t.GetComponentInChildren<VehicleWindow>(true) != null)
+                {
+                    var films = hitT.GetComponentInParent<Customization.CarFilms>();
+                    _carRoot = films != null ? films.transform : t;
+                    return true;
+                }
             return false;
         }
 

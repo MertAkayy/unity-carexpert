@@ -1,0 +1,617 @@
+using System.Collections.Generic;
+using System.Text.RegularExpressions;
+using CarExpert.Core;
+using CarExpert.Inspection;
+using CarExpert.Surface;
+using CarExpert.Vehicle;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace CarExpert.Customization
+{
+    public enum WrapFinish { Gloss = 0, Matte = 1, Satin = 2, Carbon = 3, Camo = 4, Brushed = 5, Chrome = 6, ColorShift = 7 }
+
+    [System.Serializable]
+    public struct VinylFilm
+    {
+        public string name;
+        public WrapFinish finish;
+        public Color color;
+        [Tooltip("Second colour: camo pattern / colour-shift angle colour.")]
+        public Color color2;
+        public VinylFilm(string name, WrapFinish finish, Color color, Color color2 = default)
+        {
+            this.name = name; this.finish = finish; this.color = color; this.color2 = color2;
+        }
+    }
+
+    [System.Serializable]
+    public struct TintLevel
+    {
+        public string name;
+        [Tooltip("Visible light transmission: 0.05 = limo dark, 0.7 = light.")]
+        public float vlt;
+        public TintLevel(string name, float vlt) { this.name = name; this.vlt = vlt; }
+    }
+
+    /// <summary>
+    /// Vinyl wrap and window tint films on ONE car. Added to every car automatically.
+    ///
+    /// - Wrap: a film covers a whole body panel (door, hood, fender...). It's laid from where you press, spreading
+    ///   over the panel; fresh film traps air bubbles that a heat gun smooths out. Peeling it reveals the paint
+    ///   underneath unchanged. Drawn by an overlay (CarExpertVinylWrap) that hides the car's paint on that panel.
+    /// - Tint: darkens a window, windscreen included (CarExpertWindowTint, multiplies what's seen through the glass).
+    /// </summary>
+    [DisallowMultipleComponent]
+    public class CarFilms : MonoBehaviour
+    {
+        public const int MaxBubbles = 32;
+
+        public static readonly VinylFilm[] Films =
+        {
+            new("Gloss Black", WrapFinish.Gloss, new Color(0.02f, 0.02f, 0.025f)),
+            new("Matte Black", WrapFinish.Matte, new Color(0.035f, 0.035f, 0.04f)),
+            new("Satin Grey", WrapFinish.Satin, new Color(0.22f, 0.23f, 0.24f)),
+            new("Gloss Racing Red", WrapFinish.Gloss, new Color(0.72f, 0.04f, 0.04f)),
+            new("Satin Blue", WrapFinish.Satin, new Color(0.06f, 0.2f, 0.55f)),
+            new("Matte Military Green", WrapFinish.Matte, new Color(0.2f, 0.25f, 0.14f)),
+            new("Carbon Fiber", WrapFinish.Carbon, new Color(0.09f, 0.09f, 0.1f)),
+            new("Woodland Camo", WrapFinish.Camo, new Color(0.24f, 0.3f, 0.16f), new Color(0.36f, 0.3f, 0.2f)),
+            new("Brushed Aluminium", WrapFinish.Brushed, new Color(0.62f, 0.63f, 0.65f)),
+            new("Mirror Chrome", WrapFinish.Chrome, new Color(0.85f, 0.86f, 0.88f)),
+            new("Gold Chrome", WrapFinish.Chrome, new Color(0.9f, 0.68f, 0.3f)),
+            new("Purple-Green Shift", WrapFinish.ColorShift, new Color(0.35f, 0.08f, 0.5f), new Color(0.05f, 0.45f, 0.25f)),
+        };
+
+        public static readonly TintLevel[] Tints =
+        {
+            new("Light 70%", 0.7f),
+            new("Medium 50%", 0.5f),
+            new("Dark 35%", 0.35f),
+            new("Very Dark 20%", 0.2f),
+            new("Limo 5%", 0.05f),
+        };
+
+        [Header("Which parts")]
+        [SerializeField] private string wrappablePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper";
+        [SerializeField] private string notWrappablePattern = "Glass|Window|Wheel|Tyre|Tire|Rim|Handle|Light|Mirror|Plate|Exhaust|Seat|Steering|Engine|Undercarriage|Wiper";
+        [SerializeField] private string notWrappableMaterialPattern = "Glass|Tyre|Tire|Rubber|Light|Chrome";
+        [SerializeField] private string tintablePattern = "Glass";
+        [Tooltip("Never tinted (light lenses).")]
+        [SerializeField] private string notTintablePattern = "Light";
+
+        [Header("Cabin (keeps the dashboard etc. from being wrapped with the body shell)")]
+        [SerializeField] private string cabinGlassPattern = "Glass|Window";
+        [SerializeField] private string cabinExemptPattern = "Door|Bonnet|Boot|Hood|Fender|Bumper";
+        [SerializeField] private float cabinInset = 0.04f;
+
+        [Header("Timing")]
+        [Tooltip("Seconds of holding to lay a film over a panel.")]
+        [SerializeField] private float wrapSeconds = 1.4f;
+        [SerializeField] private float peelSeconds = 0.9f;
+        [SerializeField] private float tintSeconds = 0.8f;
+
+        [Header("Bubbles")]
+        [SerializeField] private Vector2Int bubbleCount = new(14, 24);
+        [Tooltip("Bubble radius range in metres.")]
+        [SerializeField] private Vector2 bubbleRadius = new(0.012f, 0.032f);
+
+        private class Wrap
+        {
+            public Renderer renderer;
+            public int film;
+            public float progress;          // 0..1 laying the film
+            public float peel;              // 0..1 peeling it off
+            public bool complete;
+            public Vector3 originObj;       // where it was started / peeled from (object space)
+            public float maxDistance;       // metres: reveal radius at progress 1
+            public readonly Vector4[] bubbles = new Vector4[MaxBubbles]; // xyz object pos, w radius (object units)
+            public readonly float[] remaining = new float[MaxBubbles];
+            public int bubbleCount;
+            public MaterialPropertyBlock block;
+        }
+
+        private class Tint
+        {
+            public Renderer renderer;
+            public int level;
+            public float progress;
+            public float peel;
+            public bool complete;
+            public MaterialPropertyBlock block;
+        }
+
+        private static Material _wrapMaterial, _tintMaterial;
+        private static readonly Vector4[] Scratch = new Vector4[MaxBubbles];
+
+        private static readonly int ColorId = Shader.PropertyToID("_WrapColor");
+        private static readonly int Color2Id = Shader.PropertyToID("_WrapColor2");
+        private static readonly int ParamsId = Shader.PropertyToID("_WrapParams");
+        private static readonly int OriginId = Shader.PropertyToID("_WrapOrigin");
+        private static readonly int ObjToCarId = Shader.PropertyToID("_WrapObjToCar");
+        private static readonly int CarMinId = Shader.PropertyToID("_WrapCarMin");
+        private static readonly int CarSizeId = Shader.PropertyToID("_WrapCarSize");
+        private static readonly int CabinTestId = Shader.PropertyToID("_WrapCabinTest");
+        private static readonly int CabinMinId = Shader.PropertyToID("_WrapCabinMin");
+        private static readonly int CabinMaxId = Shader.PropertyToID("_WrapCabinMax");
+        private static readonly int BubblesId = Shader.PropertyToID("_WrapBubbles");
+        private static readonly int BubbleCountId = Shader.PropertyToID("_WrapBubbleCount");
+        private static readonly int ObjScaleId = Shader.PropertyToID("_WrapObjScale");
+        private static readonly int TintId = Shader.PropertyToID("_TintAmount");
+
+        private readonly Dictionary<Renderer, Wrap> _wraps = new();
+        private readonly Dictionary<Renderer, Tint> _tints = new();
+        private readonly Dictionary<Transform, Matrix4x4> _closedPose = new();
+        private Bounds _carBounds;
+        private Vector3 _cabinMin, _cabinMax;
+        private bool _hasCabin;
+        private Regex _wrapRx, _notWrapRx, _notWrapMatRx, _tintRx, _notTintRx, _cabinExemptRx;
+
+        // ------------------------------------------------------------------ setup
+
+        private void Awake()
+        {
+            _wrapRx = new Regex(wrappablePattern, RegexOptions.IgnoreCase);
+            _notWrapRx = new Regex(string.IsNullOrEmpty(notWrappablePattern) ? "$^" : notWrappablePattern, RegexOptions.IgnoreCase);
+            _notWrapMatRx = new Regex(string.IsNullOrEmpty(notWrappableMaterialPattern) ? "$^" : notWrappableMaterialPattern, RegexOptions.IgnoreCase);
+            _tintRx = new Regex(tintablePattern, RegexOptions.IgnoreCase);
+            _notTintRx = new Regex(string.IsNullOrEmpty(notTintablePattern) ? "$^" : notTintablePattern, RegexOptions.IgnoreCase);
+            _cabinExemptRx = new Regex(string.IsNullOrEmpty(cabinExemptPattern) ? "$^" : cabinExemptPattern, RegexOptions.IgnoreCase);
+            CaptureCarSpace();
+        }
+
+        /// <summary>Closed pose of every part, car bounds and the cabin box (car-local), like CarSurface does.</summary>
+        private void CaptureCarSpace()
+        {
+            var w2l = transform.worldToLocalMatrix;
+            var glassRx = new Regex(cabinGlassPattern, RegexOptions.IgnoreCase);
+            bool anyCar = false, anyGlass = false;
+            Bounds glass = default;
+            foreach (var r in GetComponentsInChildren<Renderer>(true))
+            {
+                if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer) continue;
+                _closedPose[r.transform] = w2l * r.transform.localToWorldMatrix;
+                if (!LocalBounds(r, out var b)) continue;
+                bool body = IsWrappable(r);
+                bool isGlass = glassRx.IsMatch(r.name);
+                if (body || isGlass)
+                {
+                    if (!anyCar) { _carBounds = b; anyCar = true; } else _carBounds.Encapsulate(b);
+                }
+                if (isGlass)
+                {
+                    if (!anyGlass) { glass = b; anyGlass = true; } else glass.Encapsulate(b);
+                }
+            }
+            if (!anyCar) _carBounds = new Bounds(Vector3.up, new Vector3(2f, 1.6f, 4.6f));
+            _carBounds.Expand(0.16f);
+
+            _hasCabin = false;
+            if (anyGlass)
+            {
+                float inset = cabinInset / Mathf.Max(1e-4f, transform.lossyScale.x);
+                var min = new Vector3(glass.min.x + inset, _carBounds.min.y - 1f, glass.min.z + inset);
+                var max = new Vector3(glass.max.x - inset, glass.max.y - inset, glass.max.z - inset);
+                if (min.x < max.x && min.z < max.z)
+                {
+                    _cabinMin = ToUvw(min);
+                    _cabinMax = ToUvw(max);
+                    _hasCabin = true;
+                }
+            }
+        }
+
+        private Vector3 ToUvw(Vector3 p) => new(
+            (p.x - _carBounds.min.x) / _carBounds.size.x,
+            (p.y - _carBounds.min.y) / _carBounds.size.y,
+            (p.z - _carBounds.min.z) / _carBounds.size.z);
+
+        private bool LocalBounds(Renderer r, out Bounds bounds)
+        {
+            bounds = default;
+            Mesh mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh : r.TryGetComponent<MeshFilter>(out var mf) ? mf.sharedMesh : null;
+            if (mesh == null || !_closedPose.TryGetValue(r.transform, out var m)) return false;
+            var mb = mesh.bounds;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = mb.center + Vector3.Scale(mb.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var p = m.MultiplyPoint3x4(corner);
+                if (i == 0) bounds = new Bounds(p, Vector3.zero); else bounds.Encapsulate(p);
+            }
+            return true;
+        }
+
+        private Matrix4x4 ClosedPose(Transform t) =>
+            _closedPose.TryGetValue(t, out var m) ? m : transform.worldToLocalMatrix * t.localToWorldMatrix;
+
+        // ------------------------------------------------------------------ queries
+
+        /// <summary>The car films component for whatever a collider belongs to (created if missing).</summary>
+        public static CarFilms For(Component c)
+        {
+            if (c == null) return null;
+            var films = c.GetComponentInParent<CarFilms>();
+            if (films != null) return films;
+            var root = CarRoot(c.transform);
+            return root != null ? root.gameObject.AddComponent<CarFilms>() : null;
+        }
+
+        private static Transform CarRoot(Transform t)
+        {
+            var surface = t.GetComponentInParent<CarSurface>();
+            if (surface != null) return surface.transform;
+            var rb = t.GetComponentInParent<Rigidbody>();
+            if (rb != null) return rb.transform;
+            if (t.GetComponentInParent<VehicleMovingPart>() == null && t.root.GetComponentInChildren<VehicleWindow>(true) == null) return null;
+            return t.root;
+        }
+
+        public bool IsWrappable(Renderer r) =>
+            r != null && _wrapRx != null && _wrapRx.IsMatch(r.name) && !_notWrapRx.IsMatch(r.name) && !UsesMaterial(r, _notWrapMatRx)
+            && r.transform != transform;
+
+        public bool IsTintable(Renderer r) =>
+            r != null && _tintRx != null && _tintRx.IsMatch(r.name) && !_notTintRx.IsMatch(r.name);
+
+        private static bool UsesMaterial(Renderer r, Regex rx)
+        {
+            foreach (var m in r.sharedMaterials) if (m != null && rx.IsMatch(m.name)) return true;
+            return false;
+        }
+
+        /// <summary>True while a panel carries a finished film (not being laid or peeled).</summary>
+        public bool IsWrapped(Renderer r) => r != null && _wraps.TryGetValue(r, out var w) && w.complete && w.peel <= 0f;
+        /// <summary>True if any film is on the panel (also while it's being laid / peeled).</summary>
+        public bool HasWrap(Renderer r) => r != null && _wraps.ContainsKey(r);
+        public int WrapFilm(Renderer r) => r != null && _wraps.TryGetValue(r, out var w) ? w.film : -1;
+        public bool IsTinted(Renderer r) => r != null && _tints.TryGetValue(r, out var t) && t.complete && t.peel <= 0f;
+        public bool HasTint(Renderer r) => r != null && _tints.ContainsKey(r);
+        public int TintLevelOf(Renderer r) => r != null && _tints.TryGetValue(r, out var t) ? t.level : -1;
+
+        /// <summary>Bubbles still visible on a wrapped panel.</summary>
+        public int BubblesLeft(Renderer r)
+        {
+            if (r == null || !_wraps.TryGetValue(r, out var w)) return 0;
+            int n = 0;
+            for (int i = 0; i < w.bubbleCount; i++) if (w.remaining[i] > 0.04f) n++;
+            return n;
+        }
+
+        public int BubblesTotal(Renderer r) => r != null && _wraps.TryGetValue(r, out var w) ? w.bubbleCount : 0;
+
+        // ------------------------------------------------------------------ wrap
+
+        /// <summary>
+        /// Lays the film while the button is held. Returns progress 0..1 (1 = done).
+        /// Starting on a bare panel creates the film; release early and call <see cref="CancelWrap"/>.
+        /// </summary>
+        public float WrapStep(Renderer r, int film, Vector3 worldPoint, float dt)
+        {
+            if (!IsWrappable(r)) return 0f;
+            if (!_wraps.TryGetValue(r, out var w))
+            {
+                w = new Wrap { renderer = r, film = Mathf.Clamp(film, 0, Films.Length - 1), block = new MaterialPropertyBlock() };
+                w.originObj = r.transform.InverseTransformPoint(worldPoint);
+                w.maxDistance = r.bounds.extents.magnitude * 2.2f + 0.2f;
+                GenerateBubbles(w);
+                _wraps[r] = w;
+                Attach(w);
+                SetCovered(r, true);
+            }
+            if (w.complete) return 1f;
+            w.progress = Mathf.Clamp01(w.progress + dt / Mathf.Max(0.05f, wrapSeconds));
+            if (w.progress >= 1f) w.complete = true;
+            UpdateBlock(w);
+            return w.progress;
+        }
+
+        /// <summary>Released before the film was fully laid: it comes off again.</summary>
+        public void CancelWrap(Renderer r)
+        {
+            if (r != null && _wraps.TryGetValue(r, out var w) && !w.complete) RemoveWrap(w);
+        }
+
+        /// <summary>Peels a finished film while the button is held. Returns progress 0..1 (1 = removed).</summary>
+        public float PeelStep(Renderer r, Vector3 worldPoint, float dt)
+        {
+            if (r == null || !_wraps.TryGetValue(r, out var w) || !w.complete) return 0f;
+            if (w.peel <= 0f) w.originObj = r.transform.InverseTransformPoint(worldPoint);
+            w.peel = Mathf.Clamp01(w.peel + dt / Mathf.Max(0.05f, peelSeconds));
+            if (w.peel >= 1f) { RemoveWrap(w); return 1f; }
+            UpdateBlock(w);
+            return w.peel;
+        }
+
+        /// <summary>Released before the film was fully peeled: it sticks back down.</summary>
+        public void CancelPeel(Renderer r)
+        {
+            if (r == null || !_wraps.TryGetValue(r, out var w) || w.peel <= 0f) return;
+            w.peel = 0f;
+            UpdateBlock(w);
+        }
+
+        public float WrapProgress(Renderer r) => r != null && _wraps.TryGetValue(r, out var w) ? w.progress : 0f;
+
+        /// <summary>Heat (heat gun) around a world point: bubbles under it shrink and disappear.</summary>
+        public bool Heat(Vector3 worldPoint, float radiusMeters, float amount)
+        {
+            bool any = false;
+            foreach (var w in _wraps.Values)
+            {
+                if (!w.complete || w.bubbleCount == 0) continue;
+                if (w.renderer.bounds.SqrDistance(worldPoint) > radiusMeters * radiusMeters) continue;
+                bool changed = false;
+                for (int i = 0; i < w.bubbleCount; i++)
+                {
+                    if (w.remaining[i] <= 0f) continue;
+                    Vector3 p = w.renderer.transform.TransformPoint(w.bubbles[i]);
+                    float d = Vector3.Distance(p, worldPoint) / Mathf.Max(1e-4f, radiusMeters);
+                    if (d > 1f) continue;
+                    float f = 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.4f, 1f, d));
+                    w.remaining[i] = Mathf.Max(0f, w.remaining[i] - amount * f);
+                    if (w.remaining[i] < 0.04f) w.remaining[i] = 0f;
+                    changed = true;
+                }
+                if (changed) { UpdateBlock(w); any = true; }
+            }
+            return any;
+        }
+
+        private void GenerateBubbles(Wrap w)
+        {
+            w.bubbleCount = 0;
+            var col = w.renderer.GetComponent<Collider>();
+            if (col == null) return;
+            int target = Random.Range(bubbleCount.x, bubbleCount.y + 1);
+            Bounds b = w.renderer.bounds;
+            Vector3 center = transform.TransformPoint(_carBounds.center);
+            float scale = Mathf.Max(1e-4f, w.renderer.transform.lossyScale.x);
+            for (int attempt = 0; attempt < target * 6 && w.bubbleCount < Mathf.Min(target, MaxBubbles); attempt++)
+            {
+                var p = new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Random.Range(b.min.z, b.max.z));
+                Vector3 outward = (p - center).normalized;
+                if (!col.Raycast(new Ray(p + outward * 2f, -outward), out var hit, 4f)) continue;
+                if (Vector3.Dot(hit.normal, outward) < 0.25f) continue;
+                w.bubbles[w.bubbleCount] = (Vector4)w.renderer.transform.InverseTransformPoint(hit.point);
+                w.bubbles[w.bubbleCount].w = Random.Range(bubbleRadius.x, bubbleRadius.y) / scale;
+                w.remaining[w.bubbleCount] = 1f;
+                w.bubbleCount++;
+            }
+        }
+
+        private void RemoveWrap(Wrap w)
+        {
+            RendererOverlays.Remove(w.renderer, this);
+            _wraps.Remove(w.renderer);
+            SetCovered(w.renderer, false);
+        }
+
+        private void Attach(Wrap w)
+        {
+            if (!LoadMaterials()) return;
+            var r = w.renderer;
+            var f = Films[w.film];
+            var block = w.block;
+            block.SetColor(ColorId, f.color);
+            block.SetColor(Color2Id, f.color2);
+            block.SetMatrix(ObjToCarId, ClosedPose(r.transform));
+            block.SetVector(CarMinId, _carBounds.min);
+            block.SetVector(CarSizeId, _carBounds.size);
+            bool cabinTest = _hasCabin && !_cabinExemptRx.IsMatch(r.name);
+            block.SetFloat(CabinTestId, cabinTest ? 1f : 0f);
+            block.SetVector(CabinMinId, _cabinMin);
+            block.SetVector(CabinMaxId, _cabinMax);
+            block.SetFloat(ObjScaleId, Mathf.Max(1e-4f, r.transform.lossyScale.x));
+            UpdateBlock(w, false);
+            RendererOverlays.Add(r, this, _wrapMaterial, block);
+        }
+
+        private void UpdateBlock(Wrap w, bool refresh = true)
+        {
+            var block = w.block;
+            float reveal, mode;
+            if (w.peel > 0f) { reveal = w.peel * w.maxDistance; mode = -1f; }          // hole grows from the peel point
+            else if (w.complete) { reveal = 1e4f; mode = 1f; }
+            else { reveal = w.progress * w.maxDistance; mode = 1f; }                   // film spreads from the start point
+            block.SetVector(ParamsId, new Vector4((int)Films[w.film].finish, 0f, reveal, mode));
+            block.SetVector(OriginId, w.originObj);
+
+            for (int i = 0; i < MaxBubbles; i++)
+            {
+                if (i < w.bubbleCount)
+                {
+                    Scratch[i] = w.bubbles[i];
+                    Scratch[i].w = w.bubbles[i].w * Mathf.Sqrt(w.remaining[i]);
+                }
+                else Scratch[i] = Vector4.zero;
+            }
+            block.SetVectorArray(BubblesId, Scratch);
+            block.SetFloat(BubbleCountId, w.bubbleCount);
+            if (refresh) RendererOverlays.RefreshBlocks(w.renderer, this);
+        }
+
+        /// <summary>Paint, sanded metal and the UV repaint glow are hidden under a film (and come back when it's peeled).</summary>
+        private void SetCovered(Renderer r, bool covered)
+        {
+            var surface = GetComponent<CarSurface>();
+            if (surface != null) surface.SetWrapped(r, covered);
+            PanelPaintInspection.SetCovered(r, covered);
+        }
+
+        // ------------------------------------------------------------------ tint
+
+        /// <summary>Applies window tint while the button is held. Returns progress 0..1.</summary>
+        public float TintStep(Renderer r, int level, float dt)
+        {
+            if (!IsTintable(r)) return 0f;
+            if (!_tints.TryGetValue(r, out var t))
+            {
+                t = new Tint { renderer = r, level = Mathf.Clamp(level, 0, Tints.Length - 1), block = new MaterialPropertyBlock() };
+                _tints[r] = t;
+                AttachTint(t);
+            }
+            if (t.complete) return 1f;
+            t.progress = Mathf.Clamp01(t.progress + dt / Mathf.Max(0.05f, tintSeconds));
+            if (t.progress >= 1f) t.complete = true;
+            UpdateTint(t);
+            return t.progress;
+        }
+
+        public void CancelTint(Renderer r)
+        {
+            if (r != null && _tints.TryGetValue(r, out var t) && !t.complete) RemoveTint(t);
+        }
+
+        public float PeelTintStep(Renderer r, float dt)
+        {
+            if (r == null || !_tints.TryGetValue(r, out var t) || !t.complete) return 0f;
+            t.peel = Mathf.Clamp01(t.peel + dt / Mathf.Max(0.05f, peelSeconds));
+            if (t.peel >= 1f) { RemoveTint(t); return 1f; }
+            UpdateTint(t);
+            return t.peel;
+        }
+
+        public void CancelTintPeel(Renderer r)
+        {
+            if (r == null || !_tints.TryGetValue(r, out var t) || t.peel <= 0f) return;
+            t.peel = 0f;
+            UpdateTint(t);
+        }
+
+        private void AttachTint(Tint t)
+        {
+            if (!LoadMaterials()) return;
+            UpdateTint(t, false);
+            RendererOverlays.Add(t.renderer, (object)t, _tintMaterial, t.block);
+        }
+
+        private void UpdateTint(Tint t, bool refresh = true)
+        {
+            float amount = (t.peel > 0f ? 1f - t.peel : t.progress);
+            // x = how much of the light gets through at full tint, y = applied amount (fades in / out)
+            t.block.SetVector(TintId, new Vector4(Tints[t.level].vlt, amount, 0f, 0f));
+            if (refresh) RendererOverlays.RefreshBlocks(t.renderer, t);
+        }
+
+        private void RemoveTint(Tint t)
+        {
+            RendererOverlays.Remove(t.renderer, t);
+            _tints.Remove(t.renderer);
+        }
+
+        private static bool LoadMaterials()
+        {
+            if (_wrapMaterial == null)
+            {
+                var s = Resources.Load<Shader>("CarExpertVinylWrap");
+                if (s != null) _wrapMaterial = new Material(s) { name = "CarExpert Vinyl Wrap (Runtime)" };
+            }
+            if (_tintMaterial == null)
+            {
+                var s = Resources.Load<Shader>("CarExpertWindowTint");
+                if (s != null) _tintMaterial = new Material(s) { name = "CarExpert Window Tint (Runtime)" };
+            }
+            if (_wrapMaterial == null || _tintMaterial == null)
+            {
+                Debug.LogWarning("[CarExpert] CarExpertVinylWrap / CarExpertWindowTint shader missing from Resources.");
+                return false;
+            }
+            return true;
+        }
+
+        // ------------------------------------------------------------------ copy (test drive)
+
+        /// <summary>Puts the same finished wraps (with their bubbles) and tints on another car of the same model.</summary>
+        public void CopyTo(CarFilms target)
+        {
+            if (target == null || target == this) return;
+            foreach (var w in _wraps.Values)
+            {
+                if (!w.complete || w.peel > 0f) continue;
+                var r = target.FindByPath(PathOf(w.renderer.transform));
+                if (r == null || target._wraps.ContainsKey(r)) continue;
+                var copy = new Wrap
+                {
+                    renderer = r, film = w.film, progress = 1f, complete = true, originObj = w.originObj,
+                    maxDistance = w.maxDistance, bubbleCount = w.bubbleCount, block = new MaterialPropertyBlock(),
+                };
+                System.Array.Copy(w.bubbles, copy.bubbles, MaxBubbles);
+                System.Array.Copy(w.remaining, copy.remaining, MaxBubbles);
+                target._wraps[r] = copy;
+                target.Attach(copy);
+                target.SetCovered(r, true);
+            }
+            foreach (var t in _tints.Values)
+            {
+                if (!t.complete || t.peel > 0f) continue;
+                var r = target.FindByPath(PathOf(t.renderer.transform));
+                if (r == null || target._tints.ContainsKey(r)) continue;
+                var copy = new Tint { renderer = r, level = t.level, progress = 1f, complete = true, block = new MaterialPropertyBlock() };
+                target._tints[r] = copy;
+                target.AttachTint(copy);
+            }
+        }
+
+        private string PathOf(Transform t)
+        {
+            var parts = new List<string>();
+            for (; t != null && t != transform; t = t.parent) parts.Add(t.name);
+            parts.Reverse();
+            return string.Join("/", parts);
+        }
+
+        private Renderer FindByPath(string path)
+        {
+            var t = transform.Find(path);
+            return t != null ? t.GetComponent<Renderer>() : null;
+        }
+
+        // ------------------------------------------------------------------ labels
+
+        public static string PartLabel(string partName)
+        {
+            string side(string code) => code switch { "LF" => "Front Left", "RF" => "Front Right", "LR" => "Rear Left", "RR" => "Rear Right", _ => code };
+            var m = Regex.Match(partName, @"_Door_(LF|RF|LR|RR)(_Glass)?");
+            if (m.Success) return side(m.Groups[1].Value) + (m.Groups[2].Success ? " Window" : " Door");
+            m = Regex.Match(partName, @"_(FL|FR|RL|RR)_Fender");
+            if (m.Success) return m.Groups[1].Value switch { "FL" => "Front Left", "FR" => "Front Right", "RL" => "Rear Left", _ => "Rear Right" } + " Fender";
+            if (partName.Contains("Bonnet")) return "Hood";
+            if (partName.Contains("Boot")) return "Trunk";
+            if (partName.EndsWith("_Hood")) return "Roof";
+            if (partName.Contains("Front_Bumper")) return "Front Bumper";
+            if (partName.Contains("Rear_Bumper")) return "Rear Bumper";
+            if (partName.Contains("Main_Body")) return "Body";
+            if (partName.Contains("Glass_Rear")) return "Rear Window";
+            if (partName.Contains("Glass_Front")) return "Windscreen";
+            return partName;
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var w in _wraps.Values) if (w.renderer != null) RendererOverlays.Remove(w.renderer, this);
+            foreach (var t in _tints.Values) if (t.renderer != null) RendererOverlays.Remove(t.renderer, t);
+        }
+
+        // ------------------------------------------------------------------ auto-add to cars
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+        private static void Bootstrap()
+        {
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            AddToCars();
+        }
+
+        private static void OnSceneLoaded(Scene s, LoadSceneMode m) => AddToCars();
+
+        /// <summary>Every car gets its films component at start, so the closed pose is captured with the doors shut.</summary>
+        private static void AddToCars()
+        {
+            foreach (var w in FindObjectsByType<VehicleWindow>(FindObjectsSortMode.None))
+            {
+                var root = CarRoot(w.transform);
+                if (root != null && root.GetComponent<CarFilms>() == null) root.gameObject.AddComponent<CarFilms>();
+            }
+        }
+    }
+}

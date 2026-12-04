@@ -63,8 +63,24 @@ namespace CarExpert.Inspection
         /// <summary>True if this panel has been repainted or filled (i.e. it glows under UV).</summary>
         public bool IsRepaired => condition != PaintCondition.FactoryPaint;
 
-        private void OnEnable() => UVInspection.Register(this);
-        private void OnDisable() => UVInspection.Unregister(this);
+        private static readonly HashSet<Renderer> Covered = new();
+        private static readonly List<PanelPaintInspection> Live = new();
+
+        private void OnEnable() { UVInspection.Register(this); Live.Add(this); }
+        private void OnDisable() { UVInspection.Unregister(this); Live.Remove(this); }
+
+        /// <summary>
+        /// A film (vinyl wrap) covers this renderer: the paint underneath can't glow under the UV light.
+        /// </summary>
+        public static void SetCovered(Renderer r, bool covered)
+        {
+            if (r == null) return;
+            if (covered ? !Covered.Add(r) : !Covered.Remove(r)) return;
+            var light = UVInspection.ActiveLight;
+            if (light == null) return;
+            foreach (var p in Live)
+                if (p._attached && System.Array.IndexOf(p._activeRenderers, r) >= 0) p.Refresh(light.Settings);
+        }
 
 #if UNITY_EDITOR
         private void OnValidate()
@@ -162,9 +178,10 @@ namespace CarExpert.Inspection
                     count++;
                 }
 
-                block.SetFloat(RepaintFullId, full * intensityMultiplier);
-                block.SetFloat(RepaintLocalId, local * intensityMultiplier);
-                block.SetFloat(FillerId, fill * intensityMultiplier);
+                float k = intensityMultiplier * (Covered.Contains(_activeRenderers[r]) ? 0f : 1f);
+                block.SetFloat(RepaintFullId, full * k);
+                block.SetFloat(RepaintLocalId, local * k);
+                block.SetFloat(FillerId, fill * k);
                 block.SetFloat(RegionCountId, count);
                 block.SetMatrixArray(RegionsId, _matrices);   // always full length: array size is fixed on first set
                 block.SetVectorArray(RegionParamsId, _params);

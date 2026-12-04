@@ -12,15 +12,20 @@ namespace CarExpert.Tools
     {
         [SerializeField] private bool showHud = true;
 
-        private static readonly Key[] SlotKeys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6 };
+        private static readonly Key[] SlotKeys = { Key.Digit1, Key.Digit2, Key.Digit3, Key.Digit4, Key.Digit5, Key.Digit6, Key.Digit7, Key.Digit8, Key.Digit9 };
 
         private readonly List<PlayerTool> _tools = new();
         private int _current = -1; // -1 = hands
 
         public PlayerTool Current => _current >= 0 ? _tools[_current] : null;
 
-        private void Awake()
+        private void Awake() => Refresh();
+
+        /// <summary>Re-collects the tools (e.g. after tools were added at runtime). Back to hands.</summary>
+        public void Refresh()
         {
+            if (_current >= 0 && _current < _tools.Count) _tools[_current].SetEquipped(false);
+            _current = -1;
             GetComponentsInChildren(true, _tools);
             foreach (var t in _tools) t.SetEquipped(false);
         }
