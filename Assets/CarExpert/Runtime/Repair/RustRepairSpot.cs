@@ -261,9 +261,13 @@ namespace CarExpert.Repair
                 float noise = blotch * 4f + speck * 2.2f * edgeNoise;
                 float value = centre * 1.3f + noise * (0.55f + 0.45f * edgeNoise);
 
-                // Push to -inf near the box edges so the patch never touches them (no straight cuts).
-                float border = Mathf.Min(1f - Mathf.Abs(u), 1f - Mathf.Abs(v));
-                value -= (1f - Smooth(0f, 0.2f, border)) * 4f;
+                // Keep the patch well inside the box with an OVAL falloff whose radius is warped by noise:
+                // its contours are irregular curves, never lines parallel to the box sides.
+                float warp = (Fbm(mx * 3f + _seed * 3f, my * 3f - _seed) - 0.5f) * 0.8f; // ~ +-0.2
+                float dw = d * (1f + warp);
+                value -= Smooth(0.55f, 0.9f, dw) * 6f;
+                // Hard guarantee: nothing beyond ~0.92 of the oval (a curved limit, ~8% inside every edge).
+                value -= Smooth(0.8f, 0.92f, d) * 20f;
 
                 field[y * _w + x] = value;
                 if (value < lo) lo = value;
@@ -273,7 +277,9 @@ namespace CarExpert.Repair
             // 2) Cut-off chosen so rust covers ~coverage of the box: always a solid, crisp, ragged patch.
             var sorted = (float[])field.Clone();
             System.Array.Sort(sorted);
-            float cut = sorted[Mathf.Clamp(Mathf.RoundToInt((1f - _coverage) * (n - 1)), 0, n - 1)];
+            // The oval leaves ~55% of the box usable, so cap coverage to keep the edge ragged, not oval.
+            float cover = Mathf.Min(_coverage, 0.42f);
+            float cut = sorted[Mathf.Clamp(Mathf.RoundToInt((1f - cover) * (n - 1)), 0, n - 1)];
             float soft = (hi - lo) * 0.015f + 1e-4f; // thin anti-aliased edge
             for (int i = 0; i < n; i++)
             {
