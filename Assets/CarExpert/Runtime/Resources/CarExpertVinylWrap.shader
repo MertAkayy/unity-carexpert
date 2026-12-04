@@ -110,8 +110,14 @@ Shader "CarExpert/VinylWrap"
 
                 float3 n = normalize(i.normalWS);
 
-                // ---- air bubbles: domes that bend the reflection
-                float bubbleLift = 0.0;
+                // ---- air bubbles: low, irregular blisters in the film
+                // Each one is a little stretched and wobbly (no perfect circles), rises gently from a crisp crease
+                // where the film leaves the paint, and the bigger ones have fine wrinkles running out to the edge.
+                float bubbleLift = 0.0;   // 0..1 height of the film above the paint
+                float bubbleRim = 0.0;    // the crease ring
+                float3 rimDir = 0;        // outward direction at the rim (for the one-sided shadow)
+                float3 nBase = n;
+                float3 tilt = 0;
                 int count = (int)_WrapBubbleCount;
                 for (int b = 0; b < MAX_BUBBLES; b++)
                 {
@@ -119,13 +125,41 @@ Shader "CarExpert/VinylWrap"
                     float4 bub = _WrapBubbles[b];
                     if (bub.w <= 1e-5) continue;
                     float3 off = i.positionOS - bub.xyz;
-                    float d = length(off) / bub.w;
+                    if (dot(off, off) > bub.w * bub.w * 6.0) continue;           // quick reject (max stretch + wobble)
+
+                    float seed = Hash(bub.xyz * 37.13);
+                    float seed2 = Hash(bub.xyz * 71.7 + 3.1);
+                    // stretch along a random direction (the film was pulled that way)
+                    float3 axis = normalize(float3(seed - 0.5, seed2 - 0.5, Hash(bub.xyz * 13.3) - 0.5) + 1e-4);
+                    float stretch = lerp(1.0, 0.55, seed2);                       // < 1 = longer along the axis
+                    float3 offS = off + axis * dot(off, axis) * (stretch - 1.0);
+                    float len = length(offS);
+                    float3 dir = off / max(length(off), 1e-6);
+                    // wobbly outline
+                    float wob = 1.0 + (Noise(dir * 2.3 + seed * 19.0) - 0.5) * 0.45 + (Noise(dir * 5.1 + seed2 * 11.0) - 0.5) * 0.18;
+                    float d = len / (bub.w * wob);
                     if (d >= 1.0) continue;
-                    float dome = 1.0 - d * d;
-                    float3 offWS = TransformObjectToWorldDir(off / max(length(off), 1e-5));
-                    n = normalize(n + offWS * d * 1.1 * dome);
-                    bubbleLift = max(bubbleLift, dome);
+
+                    // height profile (flat-ish top, soft rise) and its slope
+                    float q = 1.0 - d * d;
+                    float height = q * q * lerp(0.7, 1.0, seed);
+                    float slope = 4.0 * d * q;
+                    float3 dirWS = TransformObjectToWorldDir(dir);
+                    float3 tangential = normalize(dirWS - nBase * dot(dirWS, nBase) + 1e-5);
+                    tilt += tangential * slope * 0.28;
+
+                    // fine radial wrinkles towards the edge of the larger bubbles
+                    float3 side = cross(nBase, tangential);
+                    float ang = atan2(dot(dir, cross(axis, float3(0.577, 0.577, 0.577))), dot(dir, axis));
+                    float wrinkle = sin(ang * (7.0 + floor(seed * 5.0)) + seed2 * 6.28);
+                    float wrinkleZone = smoothstep(0.35, 0.8, d) * (1.0 - smoothstep(0.88, 1.0, d)) * saturate(bub.w * 40.0 - 0.4);
+                    tilt += side * wrinkle * wrinkleZone * 0.22;
+
+                    float rim = smoothstep(0.78, 0.93, d) * (1.0 - smoothstep(0.93, 1.0, d));
+                    if (height > bubbleLift) bubbleLift = height;
+                    if (rim > bubbleRim) { bubbleRim = rim; rimDir = tangential; }
                 }
+                n = normalize(nBase + tilt);
 
                 // ---- finish
                 int finish = (int)(_WrapParams.x + 0.5);
@@ -170,6 +204,11 @@ Shader "CarExpert/VinylWrap"
                     smooth = 0.88; metallic = 0.35;
                 }
 
+                // film stretched over trapped air is glossier and a touch milky, whatever the finish
+                float airy = saturate(bubbleLift * 1.6);
+                smooth = lerp(smooth, max(smooth, 0.9), airy);
+                albedo = lerp(albedo, albedo * 0.88 + 0.06, airy * 0.6);
+
                 // ---- lighting: diffuse + highlight + environment reflection
                 Light light = GetMainLight();
                 float ndl = saturate(dot(n, light.direction));
@@ -186,7 +225,10 @@ Shader "CarExpert/VinylWrap"
                 float3 reflection = env * lerp(f0, 1.0, fresnel * (1.0 - metallic)) * lerp(0.35, 1.0, smooth);
 
                 float3 col = diffuse + specular + reflection;
-                col += bubbleLift * 0.05;                               // trapped air looks a little paler
+                // crease ring: a thin shadow on the side away from the light, a faint bright line on the lit side
+                float facingLight = dot(rimDir, light.direction);
+                col *= 1.0 - bubbleRim * saturate(-facingLight * 1.5 + 0.35) * 0.45;
+                col += bubbleRim * saturate(facingLight) * 0.12 * light.color;
                 col += lip * 0.25 * (light.color * 0.6 + 0.2);          // bright lifted edge while laying / peeling
 
                 float a = on * exterior;
