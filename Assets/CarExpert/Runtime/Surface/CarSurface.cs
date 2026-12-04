@@ -120,6 +120,7 @@ namespace CarExpert.Surface
         private static readonly int CabinMinId = Shader.PropertyToID("_SurfCabinMin");
         private static readonly int CabinMaxId = Shader.PropertyToID("_SurfCabinMax");
         private static readonly int CabinTestId = Shader.PropertyToID("_SurfCabinTest");
+        private static readonly int WrappedId = Shader.PropertyToID("_SurfWrapped");
 
         private RenderTexture _state, _paint;
         private Vector3Int _size;
@@ -183,6 +184,18 @@ namespace CarExpert.Surface
         // ------------------------------------------------------------------ public API
 
         /// <summary>Is this collider part of this car?</summary>
+        /// <summary>
+        /// A vinyl film covers this part: its sprayed paint and sanded metal are hidden (dirt, foam and water still
+        /// show on top of the film). Everything is still there when the film is peeled off.
+        /// </summary>
+        public void SetWrapped(Renderer r, bool wrapped)
+        {
+            int i = _renderers.IndexOf(r);
+            if (i < 0 || i >= _blocks.Count) return;
+            _blocks[i].SetFloat(WrappedId, wrapped ? 1f : 0f);
+            RendererOverlays.RefreshBlocks(r, this);
+        }
+
         public static CarSurface FromCollider(Collider c) => c != null ? c.GetComponentInParent<CarSurface>() : null;
 
         /// <summary>Applies a spray where a ray hit the car. Call every frame while spraying.</summary>

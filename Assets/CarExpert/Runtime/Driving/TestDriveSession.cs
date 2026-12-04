@@ -18,6 +18,7 @@ namespace CarExpert.Driving
         public const string DefaultGarageSceneName = "CarExpertDemo";
 
         private static Scene _garage;
+        private static Transform _sourceCar;
         private static readonly List<GameObject> _deactivated = new();
         private static bool _busy;
 
@@ -26,8 +27,9 @@ namespace CarExpert.Driving
         public static string LastError { get; private set; }
 
         /// <summary>Leave the garage (kept in memory, paused) and start the test drive.</summary>
-        public static void EnterFromGarage(Scene garage)
+        public static void EnterFromGarage(Scene garage, Transform sourceCar = null)
         {
+            _sourceCar = sourceCar;
             if (_busy || IsDriving) return;
             if (!CanEnter)
             {
@@ -49,6 +51,7 @@ namespace CarExpert.Driving
             {
                 var test = SceneManager.GetSceneByName(TestDriveSceneName);
                 if (test.IsValid()) SceneManager.SetActiveScene(test); // its lighting / skybox
+                CopyLookToTestCar(test);
                 IsDriving = true;
                 _busy = false;
             };
@@ -89,10 +92,28 @@ namespace CarExpert.Driving
             }
         }
 
+        /// <summary>The test car gets the garage car's vinyl wraps (with their bubbles) and window tint.</summary>
+        private static void CopyLookToTestCar(Scene test)
+        {
+            if (_sourceCar == null || !test.IsValid()) return;
+            var source = _sourceCar.GetComponent<Customization.CarFilms>();
+            if (source == null) return;
+            foreach (var root in test.GetRootGameObjects())
+            {
+                var car = root.GetComponentInChildren<VehicleDriveController>(true);
+                if (car == null) continue;
+                var target = car.GetComponent<Customization.CarFilms>();
+                if (target == null) target = car.gameObject.AddComponent<Customization.CarFilms>();
+                source.CopyTo(target);
+                break;
+            }
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             _garage = default;
+            _sourceCar = null;
             _deactivated.Clear();
             _busy = false;
             IsDriving = false;

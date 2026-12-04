@@ -92,7 +92,9 @@ namespace CarExpert.Tools
 
             brush.RadiusMeters = brush.RadiusMeters * _sizeScale + spreadPerMeter * (HasAim ? hit.distance : 0f);
             CurrentRadius = brush.RadiusMeters;
-            UpdatePreview(HasAim && locked && CarSurface.FromCollider(hit.collider) != null, hit, brush.RadiusMeters, particleColor);
+            bool onCar = HasAim && (CarSurface.FromCollider(hit.collider) != null
+                                    || hit.collider.GetComponentInParent<Customization.CarFilms>() != null);
+            UpdatePreview(onCar && locked, hit, brush.RadiusMeters, particleColor);
 
             if (!IsSpraying || !HasAim) return;
             OnSprayHit(hit, brush, Time.deltaTime);

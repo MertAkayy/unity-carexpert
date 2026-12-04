@@ -21,6 +21,7 @@ on the older scripts in `Assets/Scripts`.
 | E | Interact with the highlighted object |
 | F | UV flashlight on / off |
 | 1 / 2 / 3 / 4 | Hands / Paint Gun / Washer / Orbital Sander |
+| 5 / 6 / 7 | Vinyl Wrap / Heat Gun / Window Tint (added to the player automatically) |
 | Left mouse (hold) | Spray with the equipped tool |
 | R / Shift+R | Paint gun: next / previous color (20 colors) |
 | Mouse wheel | Paint gun / washer: spray size (a ring on the car previews the area) |
@@ -47,6 +48,7 @@ on the older scripts in `Assets/Scripts`.
 | `Surface/CarSurface` + `Resources/CarSurfaceBrush.compute` + `Resources/CarExpertCarSurface.shader` | Per-car dirt / foam / wetness / sprayed paint. |
 | `Tools/PlayerToolbelt`, `SprayTool`, `PaintSprayGun`, `CarWasher` | Number-key toolbelt and the spray tools. |
 | `Tools/OrbitalSander`, `Repair/RustRepairSpot`, `Resources/CarExpertRustRepair.shader` | Rust repair: sand → bare metal → paint. |
+| `Customization/CarFilms`, `Tools/VinylWrapTool`, `HeatGun`, `WindowTintTool`, `ExtraToolsBootstrap` | Vinyl wrap films (with air bubbles), heat gun, window tint. |
 | `Driving/*` | Test drive: `VehicleDriveController` (WheelCollider physics, automatic P/R/N/D), `VehicleDriveInput`, `SteeringWheelAnimator`, `DashboardGauges`, `DriverCamera`, `TestDriveHud`, `TestDriveSession` / `TestDriveLauncher` (garage ↔ test drive). |
 
 ## UV paint inspection
@@ -200,6 +202,29 @@ A progress bar under the crosshair shows sanding / painting progress while you a
 How it works: each spot keeps a small mask texture (rust left / paint / area, ~300 px per meter) on the CPU,
 so progress is exact. A shared overlay (`CarExpert/RustRepair`) projects it onto the panel like a decal, only on faces
 looking out of the panel. The panel's own material is never changed.
+
+## Vinyl wrap and window tint
+
+The player gets three more tools automatically when Play starts (no scene changes): **Vinyl Wrap (5)**, **Heat Gun (6)**
+and **Window Tint (7)**.
+
+- **Vinyl Wrap (5):** **R / Shift+R** picks a film (12: gloss / matte / satin colours, carbon fiber, woodland camo,
+  brushed aluminium, mirror and gold chrome, purple-green colour shift). Aim at a body panel (door, hood, trunk, roof,
+  fender, bumper, body) and **hold LMB**: the film spreads out from where you aim until it covers the panel. Let go
+  early and it comes off. **Hold RMB** to peel a finished film; the paint underneath is exactly as it was.
+  Wrapped panels can't be painted or sanded (peel first), but they still get dirty, foamed and washed. A rusty panel
+  must be repaired before wrapping.
+- **Air bubbles:** fresh film traps 14-24 bubbles that bend the reflections. **Heat Gun (6):** hold LMB over them and
+  they shrink away (mouse wheel = size of the hot spot, orange ring preview). It also dries a wet car.
+- **Window Tint (7):** **R / Shift+R** picks the darkness (70 / 50 / 35 / 20 / 5% light). Aim at any window, windscreen
+  included, and **hold LMB** to tint it; **hold RMB** to peel. Tinted door glass keeps its tint when the window is lowered.
+- **Test drive:** the sedan you take for a test drive (T) carries its wraps, bubbles and tint, so you see the tint from
+  the driver's seat and the wrapped hood through the windscreen.
+
+How it works: `Customization/CarFilms` (added to every car) keeps the films per part and draws them with overlays:
+`CarExpertVinylWrap.shader` (projected in car space, exterior skin only, bubbles as up to 32 domes per panel) and
+`CarExpertWindowTint.shader` (multiplies what's seen through the glass). Under a film, `CarSurface` hides its sprayed
+paint and bare metal, and the UV inspection glow is switched off for that panel.
 
 ## Test drive
 

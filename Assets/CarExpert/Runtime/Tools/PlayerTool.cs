@@ -30,6 +30,14 @@ namespace CarExpert.Tools
 
         protected virtual void OnEquipChanged(bool equipped) { }
 
+        /// <summary>Name and model for a tool created from code (see ExtraToolsBootstrap).</summary>
+        public void Setup(string toolName, GameObject toolModel)
+        {
+            displayName = toolName;
+            model = toolModel;
+            if (model != null) model.SetActive(IsEquipped);
+        }
+
         /// <summary>Extra HUD line for the equipped tool (mode, colour...). Drawn by the toolbelt.</summary>
         public virtual void DrawHud(Rect area) { }
 

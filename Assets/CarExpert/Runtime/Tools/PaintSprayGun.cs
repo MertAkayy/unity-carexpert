@@ -106,6 +106,10 @@ namespace CarExpert.Tools
         /// </summary>
         protected override void OnSprayHit(RaycastHit hit, SurfaceBrush brush, float deltaTime)
         {
+            // a vinyl film covers the paint: peel it first
+            var films = hit.collider.GetComponentInParent<Customization.CarFilms>();
+            if (films != null && films.HasWrap(hit.collider.GetComponent<Renderer>())) return;
+
             var spot = RustRepairSpot.Find(hit);
             if (spot != null && spot.CurrentStage != RustRepairSpot.Stage.Repaired)
             {
