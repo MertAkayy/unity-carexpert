@@ -38,6 +38,10 @@ namespace CarExpert.Tools
 
         private void Reset() => SpreadPerMeter = 0.08f;
 
+        // foam ring white, water ring light blue (the particle colours are too transparent for a clear ring)
+        protected override Color PreviewColor(Color sprayColor) =>
+            mode == Mode.Foam ? new Color(1f, 1f, 1f) : new Color(0.45f, 0.75f, 1f);
+
         protected override void Update()
         {
             if (IsEquipped)
@@ -78,7 +82,7 @@ namespace CarExpert.Tools
 
         public override void DrawHud(Rect area)
         {
-            GUI.Label(area, $"Mode: {(mode == Mode.Foam ? "FOAM" : "WATER")}   [{switchModeKey} / RMB] switch   [LMB] spray");
+            GUI.Label(area, $"Mode: {(mode == Mode.Foam ? "FOAM" : "WATER")}   Size: {CurrentRadius * 100f:F0} cm   [{switchModeKey} / RMB] switch   [wheel] size   [LMB] spray");
         }
     }
 }
