@@ -1,11 +1,11 @@
-// Shows a car's surface state (sprayed paint, dirt, wetness, foam) on top of its own materials.
+// Shows a car's surface state (sanded bare metal, sprayed paint, dirt, wetness, foam) on top of its own materials.
 // Layered by CarSurface via RendererOverlays; data comes from per-car 3D textures (see CarSurfaceBrush.compute).
 // Output is premultiplied alpha: clean, dry, unpainted areas are fully transparent (car looks unchanged).
 Shader "CarExpert/CarSurface"
 {
     Properties
     {
-        _SurfState ("State (dirt, foam, wet)", 3D) = "" {}
+        _SurfState ("State (dirt, foam, wet, bare metal)", 3D) = "" {}
         _SurfPaint ("Paint (rgb, coverage)", 3D) = "" {}
     }
 
@@ -118,6 +118,23 @@ Shader "CarExpert/CarSurface"
                 float3 c = 0;
                 float a = 0;
 
+                float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
+                float3 h = normalize(mainLight.direction + v);
+
+                // 0. bare metal where the sander went through the factory paint: steel grey, sanding swirls,
+                //    a sharp highlight, and a slightly feathered edge where the paint layers were cut.
+                float metal = saturate(s.a * 1.6 - 0.15) * _SurfPaintable;
+                if (metal > 0.001)
+                {
+                    float swirl = Noise(i.positionOS * 160.0) * 0.6 + Noise(i.positionOS * 45.0) * 0.4;
+                    float3 steel = lerp(float3(0.48, 0.49, 0.51), float3(0.7, 0.71, 0.73), swirl);
+                    float3 metalLit = steel * (lighting * 0.7 + 0.15) + mainLight.color * pow(saturate(dot(n, h)), 40.0) * 0.6;
+                    // feathered rim: primer-grey ring around the metal (paint layers cut through)
+                    float rim = saturate(s.a * 4.0) * (1.0 - metal);
+                    Over(c, a, float3(0.36, 0.36, 0.35) * lighting, rim * 0.85 * _SurfPaintable);
+                    Over(c, a, metalLit, metal);
+                }
+
                 // 1. sprayed paint (opaque-ish, lit like a matte coat)
                 float paintA = saturate(p.a) * _SurfPaintable;
                 Over(c, a, p.rgb * lighting, paintA);
@@ -131,8 +148,6 @@ Shader "CarExpert/CarSurface"
                 // 3. wet: darkens what's under it + a glossy highlight
                 float wet = saturate(s.b);
                 Over(c, a, float3(0, 0, 0), wet * 0.22);
-                float3 v = normalize(GetWorldSpaceViewDir(i.positionWS));
-                float3 h = normalize(mainLight.direction + v);
                 c += mainLight.color * pow(saturate(dot(n, h)), 80.0) * wet * 0.6;
 
                 // 4. foam: thick white bubbles

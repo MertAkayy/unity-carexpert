@@ -162,12 +162,41 @@ namespace CarExpert.Repair
             return Mathf.Abs(p.z) <= 0.5f && uv.x >= 0f && uv.x <= 1f && uv.y >= 0f && uv.y <= 1f;
         }
 
+        /// <summary>True if any of the patch's affected area lies within <paramref name="radiusMeters"/> of a world point.</summary>
+        public bool TouchesArea(Vector3 worldPoint, float radiusMeters)
+        {
+            if (_area == null || !Contains(worldPoint, out var uv)) return false;
+            Vector3 size = transform.lossyScale;
+            float rx = radiusMeters / Mathf.Max(1e-4f, Mathf.Abs(size.x)) * _w;
+            float ry = radiusMeters / Mathf.Max(1e-4f, Mathf.Abs(size.y)) * _h;
+            float cx = uv.x * _w - 0.5f, cy = uv.y * _h - 0.5f;
+            int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - rx)), x1 = Mathf.Min(_w - 1, Mathf.CeilToInt(cx + rx));
+            int y0 = Mathf.Max(0, Mathf.FloorToInt(cy - ry)), y1 = Mathf.Min(_h - 1, Mathf.CeilToInt(cy + ry));
+            for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                float dx = (x - cx) / rx, dy = (y - cy) / ry;
+                if (dx * dx + dy * dy <= 1f && _area[y * _w + x] > 0.05f) return true;
+            }
+            return false;
+        }
+
         // ------------------------------------------------------------------ actions
 
-        /// <summary>Removes rust around a world point. Returns true if any rust was there.</summary>
+        /// <summary>
+        /// Sands around a world point: removes rust while the patch is rusty; afterwards it strips the new paint
+        /// back to bare metal (a repaired patch goes back to the bare-metal stage). Returns true if anything was removed.
+        /// </summary>
         public bool Sand(Vector3 worldPoint, float radiusMeters, float ratePerSecond, float dt)
         {
-            if (CurrentStage != Stage.Rusty || !Contains(worldPoint, out var uv)) return false;
+            if (!Contains(worldPoint, out var uv)) return false;
+
+            if (CurrentStage != Stage.Rusty)
+            {
+                bool stripped = Brush(uv, radiusMeters, BrushMode.Strip, ratePerSecond * dt);
+                if (stripped && CurrentStage == Stage.Repaired) CurrentStage = Stage.BareMetal;
+                return stripped;
+            }
 
             bool touched = Brush(uv, radiusMeters, BrushMode.Sand, ratePerSecond * dt);
 
@@ -459,7 +488,7 @@ namespace CarExpert.Repair
             + Mathf.PerlinNoise(x * 2.1f + 17.3f, y * 2.1f - 9.1f) * 0.3f
             + Mathf.PerlinNoise(x * 4.3f - 31.7f, y * 4.3f + 5.9f) * 0.15f;
 
-        private enum BrushMode { Sand, Paint }
+        private enum BrushMode { Sand, Paint, Strip }
         private Color _brushColor = Color.white;
 
         /// <summary>Applies a soft round brush in mask space. Returns true if any pixel changed.</summary>
@@ -484,7 +513,15 @@ namespace CarExpert.Repair
                 if (_area[i] <= 0.01f) continue;          // only the affected area responds
                 float f = 1f - Smooth(0.5f, 1f, d);
 
-                if (mode == BrushMode.Sand)
+                if (mode == BrushMode.Strip)
+                {
+                    float before = _paint[i];
+                    if (before <= 0f) continue;
+                    float after = Mathf.Max(0f, before - amount * f);
+                    _paint[i] = after;
+                    _paintSum -= before - after;
+                }
+                else if (mode == BrushMode.Sand)
                 {
                     float before = _rust[i];
                     if (before <= 0f) continue;

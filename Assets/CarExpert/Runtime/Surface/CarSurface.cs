@@ -16,6 +16,8 @@ namespace CarExpert.Surface
         public float WetAdd;
         public float PaintAdd;
         public Color PaintColor;
+        public float PaintRemove;         // per second: strips sprayed paint (sander)
+        public float MetalExpose;         // per second: sands the factory paint down to bare metal (after sprayed paint is gone)
     }
 
     /// <summary>
@@ -100,6 +102,8 @@ namespace CarExpert.Surface
         private static readonly int FoamRemoveId = Shader.PropertyToID("_FoamRemove");
         private static readonly int WetAddId = Shader.PropertyToID("_WetAdd");
         private static readonly int PaintAddId = Shader.PropertyToID("_PaintAdd");
+        private static readonly int PaintRemoveId = Shader.PropertyToID("_PaintRemove");
+        private static readonly int MetalExposeId = Shader.PropertyToID("_MetalExpose");
         private static readonly int PaintColorId = Shader.PropertyToID("_PaintColor");
         private static readonly int DryId = Shader.PropertyToID("_Dry");
         private static readonly int FoamSettleId = Shader.PropertyToID("_FoamSettle");
@@ -439,6 +443,8 @@ namespace CarExpert.Surface
             _compute.SetFloat(FoamRemoveId, brush.FoamRemove * dt);
             _compute.SetFloat(WetAddId, brush.WetAdd * dt);
             _compute.SetFloat(PaintAddId, brush.PaintAdd * dt);
+            _compute.SetFloat(PaintRemoveId, brush.PaintRemove * dt);
+            _compute.SetFloat(MetalExposeId, brush.MetalExpose * dt);
             _compute.SetVector(PaintColorId, brush.PaintColor.linear);
             Dispatch(_kBrush, count);
         }

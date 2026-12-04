@@ -6,8 +6,10 @@ using UnityEngine.InputSystem;
 namespace CarExpert.Tools
 {
     /// <summary>
-    /// Orbital sander. Hold left mouse on a rusted area (close up) to grind the rust off; the sander
-    /// moves onto the contact point and vibrates while working. Only rust repair spots respond.
+    /// Orbital sander. Hold left mouse on the car (close up). Under the pad it takes off, in order:
+    /// dirt, sprayed paint, then the factory paint down to bare grey metal (which can be painted again).
+    /// On a rust patch it grinds the rust off (and strips the patch's paint back to bare metal).
+    /// The sander moves onto the contact point and vibrates while working.
     /// </summary>
     public class OrbitalSander : PlayerTool
     {
@@ -20,6 +22,10 @@ namespace CarExpert.Tools
         [SerializeField] private float padRadius = 0.11f;
         [Tooltip("Rust removed per second at the centre of the pad (1 = fully removed).")]
         [SerializeField] private float sandRate = 1.4f;
+        [Tooltip("Sprayed paint removed per second at the centre of the pad (1 = fully removed).")]
+        [SerializeField] private float paintStripRate = 1.2f;
+        [Tooltip("How fast the factory paint is sanded through to bare metal (1 = fully through in a second).")]
+        [SerializeField] private float metalExposeRate = 0.9f;
 
         [Header("Feel")]
         [Tooltip("Optional dust particles (played while grinding rust).")]
@@ -66,15 +72,26 @@ namespace CarExpert.Tools
             if (held && _hasAim)
             {
                 var spot = RustRepairSpot.Find(_aim);
+                bool onRust = spot != null && spot.TouchesArea(_aim.point, padRadius);
                 if (spot != null)
                 {
-                    grinding = spot.Sand(_aim.point, padRadius, sandRate, Time.deltaTime);
+                    // rust first; once it's gone, the patch's new paint is stripped back to bare metal
+                    float rate = spot.CurrentStage == RustRepairSpot.Stage.Rusty ? sandRate : paintStripRate;
+                    grinding = spot.Sand(_aim.point, padRadius, rate, Time.deltaTime);
+                }
 
-                    // Sanding also takes the dirt off around the pad.
-                    var surface = CarSurface.FromCollider(_aim.collider);
-                    if (surface != null)
-                        surface.ApplyAt(_aim.collider.transform, _aim.point,
-                            new SurfaceBrush { RadiusMeters = padRadius * 1.3f, DirtRemove = 3f }, Time.deltaTime);
+                // Anywhere on the car: strip sprayed paint and take the dirt off under the pad.
+                var surface = CarSurface.FromCollider(_aim.collider);
+                if (surface != null)
+                {
+                    surface.ApplyAt(_aim.collider.transform, _aim.point,
+                        new SurfaceBrush
+                        {
+                            RadiusMeters = padRadius, DirtRemove = 3f, PaintRemove = paintStripRate,
+                            // the rust patch shows its own rust / metal; elsewhere sand through to bare metal
+                            MetalExpose = onRust ? 0f : metalExposeRate,
+                        }, Time.deltaTime);
+                    grinding = true;
                 }
             }
             IsSanding = held && _hasAim;
@@ -122,7 +139,7 @@ namespace CarExpert.Tools
 
         public override void DrawHud(Rect area)
         {
-            GUI.Label(area, "Hold [LMB] on the rust, up close. Sand it to bare metal, then paint it.");
+            GUI.Label(area, "Hold [LMB] on the car, up close: sands paint down to bare metal and grinds rust off. Then paint it (2).");
         }
 
         public override void DrawCenterHud(float cx, float cy)

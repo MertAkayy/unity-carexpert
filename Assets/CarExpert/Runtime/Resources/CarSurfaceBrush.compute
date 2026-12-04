@@ -29,6 +29,8 @@ float  _FoamAdd;
 float  _FoamRemove;
 float  _WetAdd;
 float  _PaintAdd;
+float  _PaintRemove;
+float  _MetalExpose;   // sanding through the factory paint: State.a = bare metal
 float4 _PaintColor;
 
 // Decay
@@ -75,6 +77,21 @@ void Brush (uint3 tid : SV_DispatchThreadID)
     s.r = saturate(s.r - (_DirtRemove + _DirtRemoveFoamBoost * foam) * f);
     s.g = saturate(s.g + (_FoamAdd - _FoamRemove) * f);
     s.b = saturate(s.b + _WetAdd * f);
+
+    if (_PaintRemove > 0)
+    {
+        // sanding strips sprayed paint (colour kept, coverage goes down)
+        float4 p = _Paint[id];
+        p.a = saturate(p.a - _PaintRemove * f);
+        _Paint[id] = p;
+    }
+
+    if (_MetalExpose > 0)
+    {
+        // only where the sprayed paint is (nearly) gone: the sander goes through the layers in order
+        float sprayed = _Paint[id].a;
+        s.a = saturate(s.a + _MetalExpose * f * saturate(1.0 - sprayed * 1.5));
+    }
 
     if (_PaintAdd > 0)
     {
