@@ -19,6 +19,9 @@ namespace CarExpert.Tools
 
         public PlayerTool Current => _current >= 0 ? _tools[_current] : null;
 
+        /// <summary>While true the number keys don't switch tools (e.g. a tool's window has keyboard focus).</summary>
+        public static bool InputBlocked { get; set; }
+
         private void Awake() => Refresh();
 
         /// <summary>Re-collects the tools (e.g. after tools were added at runtime). Back to hands.</summary>
@@ -33,7 +36,7 @@ namespace CarExpert.Tools
         private void Update()
         {
             var keyboard = Keyboard.current;
-            if (keyboard == null) return;
+            if (keyboard == null || InputBlocked) return;
 
             for (int slot = 0; slot < SlotKeys.Length && slot <= _tools.Count; slot++)
             {

@@ -257,6 +257,33 @@ You can also open `TestDriveScene` and press Play directly; leaving then loads t
 - **Car:** front-wheel drive, ~1300 kg, top speed 130 km/h (reverse 25), automatic gearbox (gear number shown in D).
   Tune on `VehicleDriveController`.
 
+## Wall painting
+
+Equip the **Paint Brush** (key **8**) and aim at a wall up close (2 m, like the sander).
+
+- **Hold LMB on the wall and move the mouse**, the same way you use the sander on a car. The brush is
+  pressed onto the wall and everything under its flat, rectangular tip is painted at once, solid, with a
+  soft edge. Dragging it leaves a continuous straight-edged band of wet paint as wide as the brush, and
+  strokes side by side cover the wall. The wall takes one coat only: going over paint with the same
+  colour changes nothing (it never gets darker), and another colour simply replaces it.
+  Fresh paint is glossy and dries matt in about 30 seconds; the colour stays the same.
+- **C** opens the colour picker, laid out like Unity's editor Color Picker:
+  - eyedropper
+  - new and original colour bar (click the original half to go back to it)
+  - saturation/value box with a hue strip
+  - RGB 0-255 / RGB 0-1.0 / HSV sliders with number fields
+  - alpha (paint strength)
+  - hexadecimal field
+  - swatches (**+** saves the current colour; right-click a saved swatch to remove it)
+
+  Close it with **C**, **Esc** or **×**.
+- The **mouse wheel** changes the brush width (6–50 cm, 22 cm to start). The bristles on the brush model resize to match.
+
+The demo scene has a 14 m plaster wall, `Paintable Wall`, behind the sedans. Any other wall works too: add
+`PaintableWall` to it. Big vertical surfaces that aren't cars also get one automatically the first time the
+brush touches them. Paint is drawn as an overlay, so the wall's own material is never changed. A wall's two
+big faces are painted separately.
+
 ## Notes
 - Highlighting and UV glow add extra materials to a renderer while active. On meshes with
   several submeshes, only the last submesh gets them.

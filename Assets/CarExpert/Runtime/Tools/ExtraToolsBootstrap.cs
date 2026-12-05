@@ -5,7 +5,7 @@ namespace CarExpert.Tools
 {
     /// <summary>
     /// Gives every player with a toolbelt the customisation tools at runtime (no scene changes needed):
-    /// Vinyl Wrap, Heat Gun and Window Tint, after the tools already in the scene.
+    /// Vinyl Wrap, Heat Gun, Window Tint and the wall Paint Brush, after the tools already in the scene.
     /// Their models are built from simple primitives.
     /// </summary>
     public static class ExtraToolsBootstrap
@@ -30,6 +30,7 @@ namespace CarExpert.Tools
                 if (belt.GetComponentInChildren<VinylWrapTool>(true) == null) { CreateWrapTool(cam.transform); added = true; }
                 if (belt.GetComponentInChildren<HeatGun>(true) == null) { CreateHeatGun(cam.transform); added = true; }
                 if (belt.GetComponentInChildren<WindowTintTool>(true) == null) { CreateTintTool(cam.transform); added = true; }
+                if (belt.GetComponentInChildren<PaintBrushTool>(true) == null) { CreateBrush(cam.transform); added = true; }
                 if (added) belt.Refresh();
             }
         }
@@ -65,6 +66,18 @@ namespace CarExpert.Tools
             var tool = root.AddComponent<WindowTintTool>();
             tool.Setup("Window Tint", model);
             tool.SetSheet(sheet.GetComponent<Renderer>());
+        }
+
+        private static void CreateBrush(Transform cam)
+        {
+            var root = Root("Paint Brush", cam, out var model);
+            // a wide wall brush (about as wide as the strokes it leaves)
+            Part(PrimitiveType.Cylinder, "Handle", model, new Vector3(0f, -0.09f, -0.03f), new Vector3(0.03f, 0.08f, 0.03f), new Vector3(-25f, 0f, 0f), Mat(new Color(0.55f, 0.36f, 0.2f)));
+            Part(PrimitiveType.Cube, "Ferrule", model, new Vector3(0f, 0.0f, 0.012f), new Vector3(0.17f, 0.045f, 0.03f), new Vector3(-25f, 0f, 0f), Mat(new Color(0.72f, 0.72f, 0.74f)));
+            var bristles = Part(PrimitiveType.Cube, "Bristles", model, new Vector3(0f, 0.045f, 0.033f), new Vector3(0.165f, 0.06f, 0.024f), new Vector3(-25f, 0f, 0f), Mat(Color.white));
+            var tool = root.AddComponent<PaintBrushTool>();
+            tool.Setup("Paint Brush", model);
+            tool.SetBristles(bristles.GetComponent<Renderer>());
         }
 
         private static GameObject Root(string name, Transform cam, out GameObject model)
