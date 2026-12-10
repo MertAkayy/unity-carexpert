@@ -1,4 +1,5 @@
 using CarExpert.Surface;
+using CarExpert.Washing;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -8,6 +9,8 @@ namespace CarExpert.Tools
     /// Pressure washer with two modes (right mouse or Q switches):
     ///  - Foam: covers the car in foam that loosens dirt (removes only a little by itself).
     ///  - Water: rinses foam away and removes dirt; much faster where foam was applied first. Leaves the car wet.
+    /// The water rinsed off a dirty car runs onto the floor as a brown puddle (<see cref="WashRunoff"/>);
+    /// spraying the floor with water washes that dirty water away (<see cref="DirtyWaterFloor"/>).
     /// </summary>
     public class CarWasher : SprayTool
     {
@@ -79,6 +82,25 @@ namespace CarExpert.Tools
                 WetAdd = waterWet,
             };
         }
+
+        protected override void OnSprayHit(RaycastHit hit, SurfaceBrush brush, float deltaTime)
+        {
+            var surface = CarSurface.FromCollider(hit.collider);
+            if (surface != null)
+            {
+                surface.Spray(hit, brush, deltaTime);
+                var runoff = WashRunoff.For(surface);
+                if (runoff != null) runoff.Wash(hit.point, brush, mode == Mode.Water, deltaTime);
+            }
+            else if (hit.normal.y > 0.6f)
+            {
+                DirtyWaterFloor.CleanAt(hit.collider, hit.point, brush.RadiusMeters, mode == Mode.Water, deltaTime);
+            }
+        }
+
+        // ring on the car, and on dirty water on the floor
+        protected override bool ShowsPreviewOn(RaycastHit hit) =>
+            base.ShowsPreviewOn(hit) || (hit.normal.y > 0.6f && DirtyWaterFloor.Find(hit.collider, hit.point) != null);
 
         public override void DrawHud(Rect area)
         {

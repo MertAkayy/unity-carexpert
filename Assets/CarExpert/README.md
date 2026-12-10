@@ -155,6 +155,16 @@ For an existing scene, **Tools > CarExpert > Wash & Paint > Make All Sedans Pain
   paint, dirt, a wet sheen and foam on top. The car's own materials and textures are never modified.
 - Doors, hood and trunk keep their paint and dirt when opened, because each part samples the volume in its closed pose.
 
+### Dirty wash water on the floor
+- Rinsing a dirty car sends brown water to the floor: a moment later it drips off under the car and slowly spreads
+  outwards as a muddy puddle with uneven edges. Rinsing a spot that's already clean only sends clear water, and foam sends less water.
+- Spray the floor with the washer in **WATER** mode to clean it. The jet washes the dirt away and leaves a clean wet film that dries in about 20 s.
+  The size ring also shows on the dirty water.
+- Muddy puddles take minutes to dry, and the dried mud stays as a stain until it's washed away.
+- `WashRunoff` is added to the car automatically. It keeps a rough copy of how dirty each part still is,
+  so the water's colour follows the actual washing. `DirtyWaterFloor` simulates the water on a grid a few metres
+  around the car and draws it with an overlay (`CarExpert/DirtyWater`), so the floor's material isn't changed. No scene setup is needed.
+
 ### Setup on another car
 - **Tools > CarExpert > Wash & Paint > Add Test Sedan To Scene**: adds the test sedan to the open scene.
 - **Tools > CarExpert > Wash & Paint > Add Tools To Player**: adds the toolbelt, paint gun and washer to the player.

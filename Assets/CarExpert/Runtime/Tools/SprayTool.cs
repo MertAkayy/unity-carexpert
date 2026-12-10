@@ -92,9 +92,7 @@ namespace CarExpert.Tools
 
             brush.RadiusMeters = brush.RadiusMeters * _sizeScale + spreadPerMeter * (HasAim ? hit.distance : 0f);
             CurrentRadius = brush.RadiusMeters;
-            bool onCar = HasAim && (CarSurface.FromCollider(hit.collider) != null
-                                    || hit.collider.GetComponentInParent<Customization.CarFilms>() != null);
-            UpdatePreview(onCar && locked, hit, brush.RadiusMeters, particleColor);
+            UpdatePreview(HasAim && ShowsPreviewOn(hit) && locked, hit, brush.RadiusMeters, particleColor);
 
             if (!IsSpraying || !HasAim) return;
             OnSprayHit(hit, brush, Time.deltaTime);
@@ -110,6 +108,11 @@ namespace CarExpert.Tools
             var surface = CarSurface.FromCollider(hit.collider);
             if (surface != null) surface.Spray(hit, brush, deltaTime);
         }
+
+        /// <summary>Whether the area ring is drawn where the crosshair points (default: on cars).</summary>
+        protected virtual bool ShowsPreviewOn(RaycastHit hit) =>
+            CarSurface.FromCollider(hit.collider) != null
+            || hit.collider.GetComponentInParent<Customization.CarFilms>() != null;
 
         /// <summary>Colour of the preview ring (default: the spray colour).</summary>
         protected virtual Color PreviewColor(Color sprayColor) => sprayColor;
