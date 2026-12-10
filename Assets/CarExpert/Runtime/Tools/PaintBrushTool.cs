@@ -157,8 +157,11 @@ namespace CarExpert.Tools
 
         // ------------------------------------------------------------------ picker
 
+        private bool _pickerActive; // input is handed to the picker (survives the panel closing itself)
+
         private void OpenPicker()
         {
+            _pickerActive = true;
             _picker.Open(color, this);
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
@@ -168,8 +171,9 @@ namespace CarExpert.Tools
 
         private void ClosePicker()
         {
-            if (!_picker.IsOpen) return;
-            _picker.Close();
+            if (!_pickerActive) return;
+            _pickerActive = false;
+            if (_picker.IsOpen) _picker.Close();
             GUIUtility.keyboardControl = 0;
             if (_player != null) _player.InputEnabled = true;
             PlayerToolbelt.InputBlocked = false;
@@ -184,6 +188,7 @@ namespace CarExpert.Tools
 
         private void OnGUI()
         {
+            if (_pickerActive && !_picker.IsOpen) { ClosePicker(); return; }
             if (!IsEquipped || !_picker.IsOpen) return;
             _picker.Draw();
             if (!_picker.IsOpen) ClosePicker(); // closed with its × button
