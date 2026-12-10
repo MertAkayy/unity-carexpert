@@ -135,6 +135,12 @@ namespace CarExpert.Surface
         private bool _ready;
 
         public bool IsReady => Live;
+        /// <summary>How dirty the car starts (0..1).</summary>
+        public float StartDirt => startDirt;
+        /// <summary>Seconds for foam to settle (disappear) by itself.</summary>
+        public float FoamSettleTime => foamSettleTime;
+        /// <summary>Raised when the surface goes back to its start state (<see cref="ResetSurface"/>).</summary>
+        public event System.Action SurfaceReset;
 
         // Static refs are cleared if scripts recompile during Play; reload them instead of throwing.
         private bool Live => _ready && _state != null && (_compute != null || LoadShared());
@@ -225,6 +231,7 @@ namespace CarExpert.Surface
             _compute.SetFloat(StartDirtId, startDirt);
             _compute.SetFloat(SeedId, seed);
             Dispatch(_kInit, _size);
+            SurfaceReset?.Invoke();
         }
 
         // ------------------------------------------------------------------ setup
