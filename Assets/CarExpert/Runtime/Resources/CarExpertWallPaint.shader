@@ -1,5 +1,6 @@
 // Brush-painted paint on a wall (PaintableWall). Layered on the wall via RendererOverlays, so the wall's own material
-// is untouched. _WallPaintTex holds both big faces side by side (front | back): rgb = paint colour (linear, premultiplied), a = coverage;
+// is untouched. One overlay per painted flat face: only pixels lying in that face's plane (_WallPaintN) are drawn.
+// _WallPaintTex covers the face: rgb = paint colour (linear, premultiplied), a = coverage;
 // _WallWetTex = how wet (fresh) the paint is: fresh paint is glossy.
 // Premultiplied alpha: unpainted wall is fully transparent.
 Shader "CarExpert/WallPaint"
@@ -31,11 +32,10 @@ Shader "CarExpert/WallPaint"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             TEXTURE2D(_WallPaintTex); SAMPLER(sampler_WallPaintTex);
-            float4 _WallPaintTex_TexelSize;
             TEXTURE2D(_WallWetTex); SAMPLER(sampler_WallWetTex);
-            float4 _WallPaintU;   // object pos -> 0..1 across the wall: dot(p, xyz) + w
-            float4 _WallPaintV;   // object pos -> 0..1 up the wall
-            float4 _WallPaintN;   // object-space axis out of the front face
+            float4 _WallPaintU;   // world pos -> 0..1 across the face: dot(p, xyz) + w
+            float4 _WallPaintV;   // world pos -> 0..1 up the face
+            float4 _WallPaintN;   // the face's plane in the world: xyz = normal, dot(p, xyz) + w = metres from it
 
             struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
             struct Varyings
@@ -43,8 +43,6 @@ Shader "CarExpert/WallPaint"
                 float4 positionCS : SV_POSITION;
                 float3 positionWS : TEXCOORD0;
                 float3 normalWS   : TEXCOORD1;
-                float3 positionOS : TEXCOORD2;
-                float3 normalOS   : TEXCOORD3;
             };
 
             Varyings vert (Attributes v)
@@ -53,22 +51,16 @@ Shader "CarExpert/WallPaint"
                 o.positionWS = TransformObjectToWorld(v.positionOS.xyz);
                 o.positionCS = TransformWorldToHClip(o.positionWS);
                 o.normalWS   = TransformObjectToWorldNormal(v.normalOS);
-                o.positionOS = v.positionOS.xyz;
-                o.normalOS   = v.normalOS;
                 return o;
             }
 
             half4 frag (Varyings i) : SV_Target
             {
-                // only the two big faces carry paint
-                float facing = dot(normalize(i.normalOS), _WallPaintN.xyz);
-                if (abs(facing) < 0.5) return 0;
-                float u = saturate(dot(i.positionOS, _WallPaintU.xyz) + _WallPaintU.w);
-                float v = saturate(dot(i.positionOS, _WallPaintV.xyz) + _WallPaintV.w);
-                float2 uv = float2(u * 0.5 + (facing < 0 ? 0.5 : 0.0), v);
-                // keep the two halves from bleeding into each other
-                float half_px = _WallPaintTex_TexelSize.x * 0.5;
-                uv.x = facing < 0 ? clamp(uv.x, 0.5 + half_px, 1.0 - half_px) : clamp(uv.x, half_px, 0.5 - half_px);
+                // only this face: in its plane and facing the same way
+                if (abs(dot(i.positionWS, _WallPaintN.xyz) + _WallPaintN.w) > 0.025) return 0;
+                if (dot(normalize(i.normalWS), _WallPaintN.xyz) < 0.3) return 0;
+                float2 uv = float2(dot(i.positionWS, _WallPaintU.xyz) + _WallPaintU.w, dot(i.positionWS, _WallPaintV.xyz) + _WallPaintV.w);
+                if (any(uv < -0.001) || any(uv > 1.001)) return 0;
 
                 half4 p = SAMPLE_TEXTURE2D(_WallPaintTex, sampler_WallPaintTex, uv);
                 float cover = p.a;
