@@ -37,6 +37,9 @@ float4 _PaintColor;
 float _Dry;
 float _FoamSettle;
 
+// Foamed dirt stays loosened until it is rinsed: this much foam (too thin to see) remains while there is dirt under it.
+static const float FoamFilm = 0.01;
+
 float Hash (float3 p) { return frac(sin(dot(p, float3(12.9898, 78.233, 37.719))) * 43758.5453); }
 float Noise (float3 p)
 {
@@ -74,8 +77,15 @@ void Brush (uint3 tid : SV_DispatchThreadID)
 
     float4 s = _State[id];
     float foam = s.g;
-    s.r = saturate(s.r - (_DirtRemove + _DirtRemoveFoamBoost * foam) * f);
+    float dirt = saturate(s.r - (_DirtRemove + _DirtRemoveFoamBoost * foam) * f);
     s.g = saturate(s.g + (_FoamAdd - _FoamRemove) * f);
+    if (_FoamRemove > 0 && foam > 0.0005)
+    {
+        // rinsing foamed dirt: the dirt leaves together with the foam, so nothing is left once the foam is gone
+        dirt = min(saturate(dirt - _FoamRemove * f), s.r * saturate(s.g / foam));
+        if (dirt > 0) s.g = max(s.g, min(foam, FoamFilm));
+    }
+    s.r = dirt;
     s.b = saturate(s.b + _WetAdd * f);
 
     if (_PaintRemove > 0)
@@ -114,6 +124,7 @@ void Decay (uint3 id : SV_DispatchThreadID)
     float4 s = _State[id];
     if (s.b <= 0 && s.g <= 0) return;
     s.b = saturate(s.b - _Dry);
-    s.g = saturate(s.g - _FoamSettle);
+    float settled = saturate(s.g - _FoamSettle);
+    s.g = s.r > 0 ? max(settled, min(s.g, FoamFilm)) : settled;
     _State[id] = s;
 }
