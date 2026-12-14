@@ -25,6 +25,7 @@ namespace CarExpert.Washing
         private const float MaxWater = 3f, MaxDirt = 1.5f; // texture ranges
         private const float CleanEvaporate = 0.03f;  // per second: clean water dries in ~20 s
         private const float DirtyEvaporate = 0.004f; // per second: muddy puddles stay for minutes
+        private const float SameFloor = 0.02f;       // metres: floor pieces this level belong together
         private const float WetFilm = 0.3f;          // what the washer's jet leaves behind
 
         private static readonly List<DirtyWaterFloor> All = new();
@@ -33,8 +34,7 @@ namespace CarExpert.Washing
         private static readonly int RectId = Shader.PropertyToID("_DirtyWaterRect");
         private static readonly int HeightId = Shader.PropertyToID("_DirtyWaterY");
 
-        private Renderer _floor;
-        private Collider _floorCollider;
+        private readonly List<Renderer> _floors = new(); // usually one; more when the floor is made of several pieces
         private Vector2 _origin, _size;   // world xz
         private float _y;
         private int _w, _h;
@@ -50,29 +50,44 @@ namespace CarExpert.Washing
         // ------------------------------------------------------------------ find / create
 
         /// <summary>The dirty-water area on this floor that contains the point, created around the car if there is none.</summary>
-        public static DirtyWaterFloor Get(Collider floorCollider, Vector3 point, Bounds carBounds)
+        public static DirtyWaterFloor Get(in FloorSurface floor, Bounds carBounds)
         {
-            var found = Find(floorCollider, point, 0.5f);
+            var found = Find(floor, 0.5f);
             if (found != null) return found;
-            var r = floorCollider.GetComponent<Renderer>();
-            if (r == null || !LoadMaterial()) return null;
+            // next piece of the same floor: let the puddle run on over it
+            foreach (var a in All)
+            {
+                if (Mathf.Abs(a._y - floor.Point.y) > SameFloor || !a.Covers(floor.Point, 0.5f)) continue;
+                a.Attach(floor.Renderer);
+                return a;
+            }
+            if (!LoadMaterial()) return null;
 
             var go = new GameObject($"Dirty Water ({carBounds.center.x:F1}, {carBounds.center.z:F1})");
             var area = go.AddComponent<DirtyWaterFloor>();
-            area.Init(r, floorCollider, carBounds, point.y);
+            area.Init(floor, carBounds);
             return area;
         }
 
         /// <summary>The dirty-water area that covers this point of this floor (null if none).</summary>
-        public static DirtyWaterFloor Find(Collider floorCollider, Vector3 point, float inset = 0f)
+        public static DirtyWaterFloor Find(in FloorSurface floor, float inset = 0f)
         {
             foreach (var a in All)
-            {
-                if (a._floorCollider != floorCollider) continue;
-                float u = point.x - a._origin.x, v = point.z - a._origin.y;
-                if (u >= inset && v >= inset && u <= a._size.x - inset && v <= a._size.y - inset) return a;
-            }
+                if (a._floors.Contains(floor.Renderer) && a.Covers(floor.Point, inset)) return a;
             return null;
+        }
+
+        private bool Covers(Vector3 point, float inset)
+        {
+            float u = point.x - _origin.x, v = point.z - _origin.y;
+            return u >= inset && v >= inset && u <= _size.x - inset && v <= _size.y - inset;
+        }
+
+        private void Attach(Renderer floor)
+        {
+            if (floor == null || _floors.Contains(floor)) return;
+            _floors.Add(floor);
+            RendererOverlays.Add(floor, this, _material, _block);
         }
 
         private static bool LoadMaterial()
@@ -84,11 +99,9 @@ namespace CarExpert.Washing
             return true;
         }
 
-        private void Init(Renderer floor, Collider floorCollider, Bounds car, float y)
+        private void Init(in FloorSurface floor, Bounds car)
         {
-            _floor = floor;
-            _floorCollider = floorCollider;
-            _y = y;
+            _y = floor.Point.y;
             const float margin = 3.5f;
             _origin = new Vector2(car.min.x - margin, car.min.z - margin);
             _size = new Vector2(car.size.x + margin * 2f, car.size.z + margin * 2f);
@@ -120,14 +133,18 @@ namespace CarExpert.Washing
             _block.SetTexture(TexId, _tex);
             _block.SetVector(RectId, new Vector4(_origin.x, _origin.y, 1f / _size.x, 1f / _size.y));
             _block.SetFloat(HeightId, _y);
-            RendererOverlays.Add(_floor, this, _material, _block);
+            Attach(floor.Renderer);
+            // a floor made of several pieces (e.g. one slab per room): show the puddle on all of them
+            var rect = new Bounds(new Vector3(_origin.x + _size.x * 0.5f, _y, _origin.y + _size.y * 0.5f), new Vector3(_size.x, 1f, _size.y));
+            foreach (var slab in FloorSurface.Slabs)
+                if (slab != null && Mathf.Abs(slab.bounds.max.y - _y) < SameFloor && slab.bounds.Intersects(rect)) Attach(slab);
             All.Add(this);
         }
 
         private void OnDestroy()
         {
             All.Remove(this);
-            if (_floor != null) RendererOverlays.Remove(_floor, this);
+            foreach (var f in _floors) RendererOverlays.Remove(f, this);
             if (_tex != null) Destroy(_tex);
         }
 
@@ -150,11 +167,11 @@ namespace CarExpert.Washing
         /// The washer's jet hits the floor: water flushes the dirt away and leaves a thin clean film (foam barely cleans).
         /// Returns false if there's no dirty water here.
         /// </summary>
-        public static bool CleanAt(Collider floorCollider, Vector3 point, float radius, bool water, float deltaTime)
+        public static bool CleanAt(in FloorSurface floor, float radius, bool water, float deltaTime)
         {
-            var area = Find(floorCollider, point);
+            var area = Find(floor);
             if (area == null) return false;
-            area.Clean(point, radius, water, deltaTime);
+            area.Clean(floor.Point, radius, water, deltaTime);
             return true;
         }
 

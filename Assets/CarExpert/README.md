@@ -141,8 +141,11 @@ For an existing scene, **Tools > CarExpert > Wash & Paint > Make All Sedans Pain
   The first one, **Factory Charcoal** rgb(53, 56, 60), is the sedan's original color. Use your own list via **Custom Palette** on the gun. Only body panels take paint (not glass, lights or tyres), and fresh paint covers dirt.
 - **Washer (3)**: **Q** or RMB switches mode.
   - **Foam** covers the car in foam, which loosens dirt (it removes very little on its own).
-  - **Water** rinses foam away and removes dirt. It cleans much faster where you foamed first, and leaves the car wet.
-- Wet surfaces look darker and glossy, then dry over ~25 s. Untouched foam slowly settles.
+  - **Water** rinses foam away and removes dirt. Where you foamed first, the dirt leaves
+    together with the foam: once the foam is rinsed off, that spot is fully clean. Without foam it cleans slowly.
+    It leaves the car wet.
+- Wet surfaces look darker and glossy, then dry over ~25 s. Untouched foam slowly settles, but the dirt under it
+  stays loosened until you rinse it.
 - **Under the UV light** (F), sprayed paint counts as a repaint and glows with the repaint color.
   The glow scales with paint coverage, so thin coats glow less. Dirt or foam on top blocks it.
   Strength: **Sprayed Paint** in the flashlight's Settings.
@@ -159,7 +162,8 @@ For an existing scene, **Tools > CarExpert > Wash & Paint > Make All Sedans Pain
 - Rinsing a dirty car sends brown water to the floor: a moment later it drips off under the car and slowly spreads
   outwards as a muddy puddle with uneven edges. Rinsing a spot that's already clean only sends clear water, and foam sends less water.
 - Spray the floor with the washer in **WATER** mode to clean it. The jet washes the dirt away and leaves a clean wet film that dries in about 20 s.
-  The size ring also shows on the dirty water.
+  The size ring also shows on the dirty water. It also works on a floor slab without a collider that lies on the
+  ground (an imported garage, for example): the water shows on the slab you see (`Washing/FloorSurface`).
 - Muddy puddles take minutes to dry, and the dried mud stays as a stain until it's washed away.
 - `WashRunoff` is added to the car automatically. It keeps a rough copy of how dirty each part still is,
   so the water's colour follows the actual washing. `DirtyWaterFloor` simulates the water on a grid a few metres
@@ -291,8 +295,9 @@ Equip the **Paint Brush** (key **8**) and aim at a wall up close (2 m, like the 
 
 The demo scene has a 14 m plaster wall, `Paintable Wall`, behind the sedans. Any other wall works too: add
 `PaintableWall` to it. Big vertical surfaces that aren't cars also get one automatically the first time the
-brush touches them. Paint is drawn as an overlay, so the wall's own material is never changed. A wall's two
-big faces are painted separately.
+brush touches them. Paint is drawn as an overlay, so the wall's own material is never changed. Any mesh
+shape and collider works, including a whole room in one mesh: put `PaintableWall` on the object that has the
+Mesh Renderer and the collider. Each flat face you touch gets its own paint layer (up to 32 per object).
 
 ## Notes
 - Highlighting and UV glow add extra materials to a renderer while active. On meshes with

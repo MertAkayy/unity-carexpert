@@ -101,6 +101,8 @@ namespace CarExpert.Tools
         /// <summary>Whether the crosshair is on something within range (see <see cref="AimHit"/>).</summary>
         protected bool HasAim { get; private set; }
         protected RaycastHit AimHit { get; private set; }
+        /// <summary>Where the aim ray starts (the camera).</summary>
+        protected Vector3 AimOrigin => aimCamera != null ? aimCamera.transform.position : transform.position;
 
         /// <summary>Called every frame while spraying something. Default: spray the car's surface.</summary>
         protected virtual void OnSprayHit(RaycastHit hit, SurfaceBrush brush, float deltaTime)
@@ -113,6 +115,16 @@ namespace CarExpert.Tools
         protected virtual bool ShowsPreviewOn(RaycastHit hit) =>
             CarSurface.FromCollider(hit.collider) != null
             || hit.collider.GetComponentInParent<Customization.CarFilms>() != null;
+
+        /// <summary>
+        /// True if the ring lies on a floor whose visible surface is above the collider that was hit; <paramref name="centre"/>
+        /// is the aimed point on that surface.
+        /// </summary>
+        protected virtual bool PreviewFloor(RaycastHit hit, out Vector3 centre)
+        {
+            centre = hit.point;
+            return false;
+        }
 
         /// <summary>Colour of the preview ring (default: the spray colour).</summary>
         protected virtual Color PreviewColor(Color sprayColor) => sprayColor;
@@ -133,13 +145,15 @@ namespace CarExpert.Tools
             Vector3 n = hit.normal;
             Vector3 t1 = Vector3.Cross(n, Mathf.Abs(n.y) < 0.9f ? Vector3.up : Vector3.forward).normalized;
             Vector3 t2 = Vector3.Cross(n, t1);
+            bool onFloor = PreviewFloor(hit, out Vector3 centre);
+            float lift = centre.y - hit.point.y; // visible floor above the collider
             for (int i = 0; i < RingSegments; i++)
             {
                 float a = i / (float)RingSegments * Mathf.PI * 2f;
-                Vector3 p = hit.point + (t1 * Mathf.Cos(a) + t2 * Mathf.Sin(a)) * radius;
+                Vector3 p = centre + (t1 * Mathf.Cos(a) + t2 * Mathf.Sin(a)) * radius;
                 Vector3 normal = n;
                 // drop onto the surface (same collider, or anything else of the car close by)
-                if (hit.collider.Raycast(new Ray(p + n * 0.25f, -n), out var h, 0.5f))
+                if ((!onFloor || lift < 0.002f) && hit.collider.Raycast(new Ray(p + n * 0.25f, -n), out var h, 0.5f))
                 {
                     p = h.point;
                     normal = h.normal;

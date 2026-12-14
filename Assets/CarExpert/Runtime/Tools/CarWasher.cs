@@ -92,15 +92,24 @@ namespace CarExpert.Tools
                 var runoff = WashRunoff.For(surface);
                 if (runoff != null) runoff.Wash(hit.point, brush, mode == Mode.Water, deltaTime);
             }
-            else if (hit.normal.y > 0.6f)
+            else if (hit.normal.y > 0.6f && FloorSurface.Resolve(hit, AimOrigin, out var floor))
             {
-                DirtyWaterFloor.CleanAt(hit.collider, hit.point, brush.RadiusMeters, mode == Mode.Water, deltaTime);
+                DirtyWaterFloor.CleanAt(floor, brush.RadiusMeters, mode == Mode.Water, deltaTime);
             }
         }
 
         // ring on the car, and on dirty water on the floor
         protected override bool ShowsPreviewOn(RaycastHit hit) =>
-            base.ShowsPreviewOn(hit) || (hit.normal.y > 0.6f && DirtyWaterFloor.Find(hit.collider, hit.point) != null);
+            base.ShowsPreviewOn(hit) || PreviewFloor(hit, out _);
+
+        protected override bool PreviewFloor(RaycastHit hit, out Vector3 centre)
+        {
+            centre = hit.point;
+            if (hit.normal.y <= 0.6f || CarSurface.FromCollider(hit.collider) != null) return false;
+            if (!FloorSurface.Resolve(hit, AimOrigin, out var floor) || DirtyWaterFloor.Find(floor) == null) return false;
+            centre = floor.Point;
+            return true;
+        }
 
         public override void DrawHud(Rect area)
         {

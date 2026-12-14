@@ -77,6 +77,7 @@ Shader "CarExpert/DirtyWater"
             {
                 float3 nBase = normalize(i.normalWS);
                 if (nBase.y < 0.5) return 0;                                 // floor's top only
+                if (abs(i.positionWS.y - _DirtyWaterY) > 0.5) return 0;      // not on wall tops / a roof of the same mesh
                 float2 uv = (i.positionWS.xz - _DirtyWaterRect.xy) * _DirtyWaterRect.zw;
                 if (any(uv < 0.0) || any(uv > 1.0)) return 0;
 

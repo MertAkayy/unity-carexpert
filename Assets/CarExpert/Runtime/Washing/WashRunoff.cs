@@ -21,6 +21,7 @@ namespace CarExpert.Washing
         [SerializeField] private Vector2 dripDelay = new(0.6f, 1.5f);
 
         private const float CellSize = 0.15f; // metres, car-local
+        private const float FoamFilm = 0.01f; // same as in CarSurfaceBrush.compute
 
         private struct Drop { public float Time; public Vector3 Local; public float Water, Dirt; }
 
@@ -91,10 +92,17 @@ namespace CarExpert.Washing
                 float f = 1f - Smooth(0.45f, 1f, d);
                 if (!_cells.TryGetValue(key, out var s)) s = new Vector3(start, 0f, now);
                 float foam = Mathf.Max(0f, s.y - (now - s.z) * settle);
+                if (s.x > 0f) foam = Mathf.Max(foam, Mathf.Min(s.y, FoamFilm));
                 float dirt = Mathf.Clamp01(s.x - (brush.DirtRemove + brush.DirtRemoveFoamBoost * foam) * deltaTime * f);
+                float newFoam = Mathf.Clamp01(foam + (brush.FoamAdd - brush.FoamRemove) * deltaTime * f);
+                if (brush.FoamRemove > 0f && foam > 0.0005f)
+                {
+                    // foamed dirt leaves together with the foam
+                    dirt = Mathf.Min(Mathf.Clamp01(dirt - brush.FoamRemove * deltaTime * f), s.x * Mathf.Clamp01(newFoam / foam));
+                    if (dirt > 0f) newFoam = Mathf.Max(newFoam, Mathf.Min(foam, FoamFilm));
+                }
                 removed += s.x - dirt;
-                foam = Mathf.Clamp01(foam + (brush.FoamAdd - brush.FoamRemove) * deltaTime * f);
-                _cells[key] = new Vector3(dirt, foam, now);
+                _cells[key] = new Vector3(dirt, newFoam, now);
                 count++;
             }
             float dirtMass = count > 0 ? removed / count * Mathf.PI * r * r : 0f;
@@ -146,8 +154,9 @@ namespace CarExpert.Washing
         {
             Vector3 from = transform.TransformPoint(drop.Local);
             if (!FindFloor(from, out var hit)) return;
-            var area = DirtyWaterFloor.Get(hit.collider, hit.point, WorldBounds());
-            if (area != null) area.AddWater(hit.point, 0.3f, drop.Water, drop.Dirt);
+            if (!FloorSurface.Resolve(hit, from, out var floor)) return;
+            var area = DirtyWaterFloor.Get(floor, WorldBounds());
+            if (area != null) area.AddWater(floor.Point, 0.3f, drop.Water, drop.Dirt);
         }
 
         private bool FindFloor(Vector3 from, out RaycastHit floor)

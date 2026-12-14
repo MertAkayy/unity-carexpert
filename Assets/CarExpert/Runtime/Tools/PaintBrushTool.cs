@@ -132,7 +132,9 @@ namespace CarExpert.Tools
         /// </summary>
         private void Paint(PaintableWall wall, Vector3 point, Vector3 normal)
         {
-            bool continues = _hasLast && _lastWall == wall && Vector3.Dot(_lastNormal, normal) > 0.7f
+            // only joined up along one flat face: never through the air between two faces (corners, pillars)
+            bool continues = _hasLast && _lastWall == wall && Vector3.Dot(_lastNormal, normal) > 0.98f
+                             && Mathf.Abs(Vector3.Dot(point - _lastPoint, normal)) < 0.015f
                              && (point - _lastPoint).sqrMagnitude < 0.6f * 0.6f;
             if (!continues)
             {
