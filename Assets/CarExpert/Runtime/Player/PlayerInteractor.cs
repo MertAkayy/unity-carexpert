@@ -1,3 +1,4 @@
+using CarExpert.Cleanup;
 using CarExpert.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -48,6 +49,10 @@ namespace CarExpert.Player
         private void Update()
         {
             var target = FindTarget();
+            // hands full: only a skip can be used
+            bool carrying = IsCarrying;
+            if (carrying && target is not TrashSkip) target = null;
+            if (carrying && _focused is not TrashSkip) SetFocus(null);
             if (target != null)
             {
                 _lastSeenTime = Time.time;
@@ -59,12 +64,18 @@ namespace CarExpert.Player
             }
 
             var keyboard = Keyboard.current;
-            if (_focused != null && keyboard != null && keyboard[interactKey].wasPressedThisFrame
-                && Cursor.lockState == CursorLockMode.Locked && _focused.CanInteract)
+            if (keyboard == null || !keyboard[interactKey].wasPressedThisFrame || Cursor.lockState != CursorLockMode.Locked) return;
+            if (_focused != null)
             {
-                _focused.Interact(this);
+                if (_focused.CanInteract) _focused.Interact(this);
+            }
+            else if (carrying)
+            {
+                PlayerCarry.Active.PutDown();
             }
         }
+
+        private bool IsCarrying => PlayerCarry.Active != null && PlayerCarry.Active.Item != null && PlayerCarry.Active.gameObject == gameObject;
 
         private Interactable FindTarget()
         {
@@ -127,9 +138,10 @@ namespace CarExpert.Player
             GUI.DrawTexture(new Rect(cx - 3f, cy - 3f, 6f, 6f), Texture2D.whiteTexture);
             GUI.color = previous;
 
-            if (_focused == null) return;
+            if (_focused == null && !IsCarrying) return;
 
-            string text = _focused.CanInteract
+            string text = _focused == null ? $"[{interactKey}]  Put down {PlayerCarry.Active.Item.DisplayName}    [LMB]  Throw"
+                : _focused.CanInteract
                 ? $"[{interactKey}]  {_focused.GetPrompt()}"
                 : _focused.GetPrompt();
             var rect = new Rect(cx - 250f, cy + 30f, 500f, 30f);
