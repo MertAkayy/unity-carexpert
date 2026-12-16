@@ -18,7 +18,8 @@ on the older scripts in `Assets/Scripts`.
 | Shift | Sprint |
 | Space | Jump |
 | C / Left Ctrl | Crouch (hold) |
-| E | Interact with the highlighted object |
+| E | Interact with the highlighted object; pick up / put down trash bags and boxes |
+| Left click (carrying) | Throw the trash bag or box you carry |
 | F | UV flashlight on / off |
 | 1 / 2 / 3 / 4 | Hands / Paint Gun / Washer / Orbital Sander |
 | 5 / 6 / 7 | Vinyl Wrap / Heat Gun / Window Tint (added to the player automatically) |
@@ -50,6 +51,23 @@ on the older scripts in `Assets/Scripts`.
 | `Tools/OrbitalSander`, `Repair/RustRepairSpot`, `Resources/CarExpertRustRepair.shader` | Rust repair: sand → bare metal → paint. |
 | `Customization/CarFilms`, `Tools/VinylWrapTool`, `HeatGun`, `WindowTintTool`, `ExtraToolsBootstrap` | Vinyl wrap films (with air bubbles), heat gun, window tint. |
 | `Driving/*` | Test drive: `VehicleDriveController` (WheelCollider physics, automatic P/R/N/D), `VehicleDriveInput`, `SteeringWheelAnimator`, `DashboardGauges`, `DriverCamera`, `TestDriveHud`, `TestDriveSession` / `TestDriveLauncher` (garage ↔ test drive). |
+
+## Cleaning up trash
+
+Look at a trash bag or cardboard box and press **E** to pick it up. Carry it to the skip, look at the skip and press **E**:
+it drops in and disappears. **Left click** throws it where you look: thrown into the skip's opening, it disappears too.
+**E** anywhere else puts it down, and taking a tool puts it down too.
+
+**Setup.** Select bags and boxes (in the Hierarchy or as prefabs in the Project window) and choose
+*Tools > CarExpert > Cleanup > Make Trash Item*; select the skip and choose *Make Skip* (also in the right-click menus).
+- For an asset-pack prefab this saves a prefab variant in `Assets/CarExpert/Prefabs/Cleanup/` with the components, and
+  switches the selected scene objects to it. The asset pack itself is not changed. Place new trash from those variants.
+- Trash items get `TrashItem`, a kinematic `Rigidbody` (they stay as placed until picked up) and convex colliders.
+- Skips get `TrashSkip`, a kinematic `Rigidbody` and a child trigger box *Opening*: its top is just above the rim and its
+  bottom is where items disappear. The size is a guess for unknown models; adjust the box in the prefab.
+- Child meshes with *lid* in the name are listed as *Lids* on `TrashSkip`: they swing open while the player carries
+  trash within 4 m, and close again. Models without colliders (like `dumpster-lids.fbx`) get a box collider.
+- Static is turned off, so the objects can move.
 
 ## UV paint inspection
 
