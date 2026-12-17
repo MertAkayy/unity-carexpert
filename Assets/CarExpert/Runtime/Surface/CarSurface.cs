@@ -60,17 +60,17 @@ namespace CarExpert.Surface
         [SerializeField] private string glassNamePattern = "Glass|Window";
         [Tooltip("Exterior parts (by name) that are never hidden by the cabin box: glass and outer panels. " +
                  "Everything else (body shell, interior mirror...) is hidden where it lies inside the cabin.")]
-        [SerializeField] private string cabinExemptNamePattern = "Glass|Window|Bonnet|Boot|Hood|Door|Fender|Bumper|Light|Wheel|Tyre|Plate|Exhaust";
+        [SerializeField] private string cabinExemptNamePattern = "Glass|Window|Bonnet|Boot|Hood|Door|Fender|Bumper|Tailgate|Spoiler|Skirt|Light|Wheel|Tyre|Plate|Exhaust";
         [Tooltip("Metres the cabin box is pulled in from the windows, so exterior surfaces next to the glass stay visible.")]
         [SerializeField] private float cabinInset = 0.04f;
 
         [Header("Renderers")]
         [Tooltip("Renderers (by GameObject name, regex) that get dirt/foam/water. The root renderer is always included.")]
-        [SerializeField] private string surfaceNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper|Glass|Light|Wheel|Tyre|Number_Plate|Mirror";
+        [SerializeField] private string surfaceNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper|Roof|Tailgate|Spoiler|Skirt|Louver|Glass|Light|Wheel|Tyre|Number_Plate|Mirror";
         [Tooltip("Renderers that are excluded even if they match above (interior etc.).")]
         [SerializeField] private string excludeNamePattern = "Seat|Speedometer|Pedal|Gear|Steering|Engine|Radiator|Battery|coolant|console|Undercarriage";
         [Tooltip("Of the surface renderers, only these (by name) can be painted.")]
-        [SerializeField] private string paintableNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper";
+        [SerializeField] private string paintableNamePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper|Roof|Tailgate|Spoiler|Skirt";
         [Tooltip("Never painted, even if the name matches above.")]
         [SerializeField] private string notPaintableNamePattern = "Glass|Window|Wheel|Tyre|Tire|Rim|Handle|Light|Mirror|Plate|Exhaust";
         [Tooltip("Never painted if the renderer uses a material whose name matches (glass, rubber, lights...).")]
@@ -78,6 +78,9 @@ namespace CarExpert.Surface
         [Tooltip("The car root's own mesh (exterior trim: pillars, window frames, lower bumper, wheel-arch trim) can be painted " +
                  "and is never hidden by the cabin box.")]
         [SerializeField] private bool paintRootTrim = true;
+        [Tooltip("Parts with no inside worth hiding: they skip the 'outer skin only' test, so their lower lips and " +
+                 "under-curves take paint and dirt too.")]
+        [SerializeField] private string allSidesNamePattern = "Bumper|Fender|Skirt|Spoiler";
 
         private const float DecayInterval = 0.25f;
 
@@ -112,6 +115,11 @@ namespace CarExpert.Surface
         private static readonly int SurfPaintId = Shader.PropertyToID("_SurfPaint");
         private static readonly int ObjToVolId = Shader.PropertyToID("_SurfObjToVol");
         private static readonly int PaintableId = Shader.PropertyToID("_SurfPaintable");
+        private static readonly int AllSidesId = Shader.PropertyToID("_SurfAllSides");
+        private static readonly int LightMapId = Shader.PropertyToID("_SurfLightMap");
+        private static readonly int LightMapStId = Shader.PropertyToID("_SurfLightMap_ST");
+        private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
+        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
         private static readonly int DirtColorId = Shader.PropertyToID("_SurfDirtColor");
         private static readonly int FoamColorId = Shader.PropertyToID("_SurfFoamColor");
         private static readonly int CellsId = Shader.PropertyToID("_SurfCells");
@@ -384,6 +392,7 @@ namespace CarExpert.Surface
 
         private void AttachOverlay()
         {
+            var allSides = string.IsNullOrEmpty(allSidesNamePattern) ? null : new Regex(allSidesNamePattern, RegexOptions.IgnoreCase);
             var cabinExempt = new Regex(string.IsNullOrEmpty(cabinExemptNamePattern) ? "$^" : cabinExemptNamePattern, RegexOptions.IgnoreCase);
             var paintable = new Regex(paintableNamePattern, RegexOptions.IgnoreCase);
             var notPaintable = string.IsNullOrEmpty(notPaintableNamePattern) ? null : new Regex(notPaintableNamePattern, RegexOptions.IgnoreCase);
@@ -406,6 +415,8 @@ namespace CarExpert.Surface
                 block.SetTexture(SurfPaintId, _paint);
                 block.SetMatrix(ObjToVolId, localToUvw * _closedPose[r.transform]);
                 block.SetFloat(PaintableId, canPaint ? 1f : 0f);
+                SetLightMask(block, r);
+                block.SetFloat(AllSidesId, allSides != null && allSides.IsMatch(r.name) ? 1f : 0f);
                 block.SetColor(DirtColorId, dirtColor * new Color(1, 1, 1, 0) + new Color(0, 0, 0, dirtOpacity));
                 block.SetColor(FoamColorId, foamColor);
                 block.SetVector(CellsId, new Vector4(_size.x, _size.y, _size.z, 0));
@@ -419,6 +430,28 @@ namespace CarExpert.Surface
 
                 RendererOverlays.Add(r, this, _overlay, block);
             }
+        }
+
+        /// <summary>
+        /// Lights drawn from the car's texture atlas (headlights, tail lights, indicators in the same mesh as the
+        /// paintwork): the material's emission map is black except on the lights, so it masks them out of paint.
+        /// </summary>
+        private static void SetLightMask(MaterialPropertyBlock block, Renderer r)
+        {
+            Texture map = null;
+            Vector4 st = new(1f, 1f, 0f, 0f);
+            var mat = r.sharedMaterial;
+            if (mat != null && mat.HasProperty(EmissionMapId))
+            {
+                map = mat.GetTexture(EmissionMapId);
+                // the emission map shares the base map's tiling (URP Lit)
+                int stFrom = mat.HasProperty(BaseMapId) ? BaseMapId : EmissionMapId;
+                var scale = mat.GetTextureScale(stFrom);
+                var offset = mat.GetTextureOffset(stFrom);
+                st = new Vector4(scale.x, scale.y, offset.x, offset.y);
+            }
+            block.SetTexture(LightMapId, map != null ? map : Texture2D.blackTexture);
+            block.SetVector(LightMapStId, st);
         }
 
         private static bool UsesMaterial(Renderer r, Regex pattern)

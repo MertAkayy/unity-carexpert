@@ -73,7 +73,7 @@ namespace CarExpert.Customization
         };
 
         [Header("Which parts")]
-        [SerializeField] private string wrappablePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper";
+        [SerializeField] private string wrappablePattern = "Body|Door|Bonnet|Boot|Hood|Fender|Bumper|Roof|Tailgate|Spoiler|Skirt";
         [SerializeField] private string notWrappablePattern = "Glass|Window|Wheel|Tyre|Tire|Rim|Handle|Light|Mirror|Plate|Exhaust|Seat|Steering|Engine|Undercarriage|Wiper";
         [SerializeField] private string notWrappableMaterialPattern = "Glass|Tyre|Tire|Rubber|Light|Chrome";
         [SerializeField] private string tintablePattern = "Glass";
@@ -82,7 +82,7 @@ namespace CarExpert.Customization
 
         [Header("Cabin (keeps the dashboard etc. from being wrapped with the body shell)")]
         [SerializeField] private string cabinGlassPattern = "Glass|Window";
-        [SerializeField] private string cabinExemptPattern = "Door|Bonnet|Boot|Hood|Fender|Bumper";
+        [SerializeField] private string cabinExemptPattern = "Door|Bonnet|Boot|Hood|Fender|Bumper|Tailgate|Spoiler|Skirt";
         [SerializeField] private float cabinInset = 0.04f;
 
         [Header("Timing")]
@@ -670,17 +670,18 @@ namespace CarExpert.Customization
 
         public static string PartLabel(string partName)
         {
-            string side(string code) => code switch { "LF" => "Front Left", "RF" => "Front Right", "LR" => "Rear Left", "RR" => "Rear Right", _ => code };
-            var m = Regex.Match(partName, @"_Door_(LF|RF|LR|RR)(_Glass)?");
+            string side(string code) => code switch { "LF" => "Front Left", "RF" => "Front Right", "LR" => "Rear Left", "RR" => "Rear Right", "L" => "Left", "R" => "Right", _ => code };
+            var m = Regex.Match(partName, @"_Door_(LF|RF|LR|RR|L|R)(_Glass)?(?![A-Za-z])");
             if (m.Success) return side(m.Groups[1].Value) + (m.Groups[2].Success ? " Window" : " Door");
             m = Regex.Match(partName, @"_(FL|FR|RL|RR)_Fender");
             if (m.Success) return m.Groups[1].Value switch { "FL" => "Front Left", "FR" => "Front Right", "RL" => "Rear Left", _ => "Rear Right" } + " Fender";
             if (partName.Contains("Bonnet")) return "Hood";
             if (partName.Contains("Boot")) return "Trunk";
-            if (partName.EndsWith("_Hood")) return "Roof";
+            if (partName.Contains("Tailgate")) return "Tailgate";
+            if (partName.EndsWith("_Hood") || Regex.IsMatch(partName, @"_Roof_\d+$")) return "Roof";
             if (partName.Contains("Front_Bumper")) return "Front Bumper";
             if (partName.Contains("Rear_Bumper")) return "Rear Bumper";
-            if (partName.Contains("Main_Body")) return "Body";
+            if (partName.Contains("Main_Body") || partName.EndsWith("_Body")) return "Body";
             if (partName.Contains("Glass_Rear")) return "Rear Window";
             if (partName.Contains("Glass_Front")) return "Windscreen";
             return partName;
