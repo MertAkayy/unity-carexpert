@@ -85,6 +85,14 @@ namespace CarExpert.Customization
         [SerializeField] private string cabinExemptPattern = "Door|Bonnet|Boot|Hood|Fender|Bumper|Tailgate|Spoiler|Skirt";
         [SerializeField] private float cabinInset = 0.04f;
 
+        [Header("Atlas cars (same rules as paint, see CarSurface)")]
+        [Tooltip("Parts with no inside to hide (bumpers, fenders...): the film covers both faces, no outer-skin test.")]
+        [SerializeField] private string allSidesPattern = "Bumper|Fender|Skirt|Spoiler";
+        [Tooltip("Base map names of texture-atlas cars: only the body-colour area (uv.y >= Body Area Start) takes a film; trim, " +
+                 "lights, grille and plates in the same mesh stay uncovered.")]
+        [SerializeField] private string bodyAtlasPattern = @"^PolygonStreetRacer_Texture_\d+_[A-Z]$";
+        [SerializeField, Range(0f, 1f)] private float bodyAreaStart = 0.5f;
+
         [Header("Timing")]
         [Tooltip("Seconds of holding to lay a film over a panel.")]
         [SerializeField] private float wrapSeconds = 1.4f;
@@ -138,6 +146,12 @@ namespace CarExpert.Customization
         private static readonly int BubbleCountId = Shader.PropertyToID("_WrapBubbleCount");
         private static readonly int ObjScaleId = Shader.PropertyToID("_WrapObjScale");
         private static readonly int TintId = Shader.PropertyToID("_TintAmount");
+        private static readonly int AllSidesId = Shader.PropertyToID("_WrapAllSides");
+        private static readonly int BodyAreaId = Shader.PropertyToID("_WrapBodyArea");
+        private static readonly int LightMapId = Shader.PropertyToID("_WrapLightMap");
+        private static readonly int LightMapStId = Shader.PropertyToID("_WrapLightMap_ST");
+        private static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
 
         private readonly Dictionary<Renderer, Wrap> _wraps = new();
         private readonly Dictionary<Renderer, Tint> _tints = new();
@@ -145,7 +159,7 @@ namespace CarExpert.Customization
         private Bounds _carBounds;
         private Vector3 _cabinMin, _cabinMax;
         private bool _hasCabin;
-        private Regex _wrapRx, _notWrapRx, _notWrapMatRx, _tintRx, _notTintRx, _cabinExemptRx;
+        private Regex _wrapRx, _notWrapRx, _notWrapMatRx, _tintRx, _notTintRx, _cabinExemptRx, _allSidesRx, _bodyAtlasRx;
 
         // ------------------------------------------------------------------ setup
 
@@ -157,6 +171,8 @@ namespace CarExpert.Customization
             _tintRx = new Regex(tintablePattern, RegexOptions.IgnoreCase);
             _notTintRx = new Regex(string.IsNullOrEmpty(notTintablePattern) ? "$^" : notTintablePattern, RegexOptions.IgnoreCase);
             _cabinExemptRx = new Regex(string.IsNullOrEmpty(cabinExemptPattern) ? "$^" : cabinExemptPattern, RegexOptions.IgnoreCase);
+            _allSidesRx = new Regex(string.IsNullOrEmpty(allSidesPattern) ? "$^" : allSidesPattern, RegexOptions.IgnoreCase);
+            _bodyAtlasRx = new Regex(string.IsNullOrEmpty(bodyAtlasPattern) ? "$^" : bodyAtlasPattern);
             CaptureCarSpace();
         }
 
@@ -502,8 +518,36 @@ namespace CarExpert.Customization
             block.SetVector(CabinMinId, _cabinMin);
             block.SetVector(CabinMaxId, _cabinMax);
             block.SetFloat(ObjScaleId, Mathf.Max(1e-4f, r.transform.lossyScale.x));
+            SetAtlasMask(block, r);
             UpdateBlock(w, false);
             RendererOverlays.Add(r, this, _wrapMaterial, block);
+        }
+
+        /// <summary>
+        /// Same rules as paint: bumpers etc. take the film on both faces; on texture-atlas cars only the body-colour
+        /// area is covered, and the lights (non-black in the material's emission map) never are.
+        /// </summary>
+        private void SetAtlasMask(MaterialPropertyBlock block, Renderer r)
+        {
+            block.SetFloat(AllSidesId, _allSidesRx.IsMatch(r.name) ? 1f : 0f);
+            Texture lights = null, baseMap = null;
+            var st = new Vector4(1f, 1f, 0f, 0f);
+            var mat = r.sharedMaterial;
+            if (mat != null)
+            {
+                if (mat.HasProperty(EmissionMapId)) lights = mat.GetTexture(EmissionMapId);
+                if (mat.HasProperty(BaseMapId))
+                {
+                    baseMap = mat.GetTexture(BaseMapId);
+                    var scale = mat.GetTextureScale(BaseMapId);
+                    var offset = mat.GetTextureOffset(BaseMapId);
+                    st = new Vector4(scale.x, scale.y, offset.x, offset.y);
+                }
+            }
+            bool atlas = baseMap != null && _bodyAtlasRx.IsMatch(baseMap.name);
+            block.SetVector(BodyAreaId, new Vector4(atlas ? 1f : 0f, bodyAreaStart, 0f, 0f));
+            block.SetTexture(LightMapId, lights != null ? lights : Texture2D.blackTexture);
+            block.SetVector(LightMapStId, st);
         }
 
         private void UpdateBlock(Wrap w, bool refresh = true)

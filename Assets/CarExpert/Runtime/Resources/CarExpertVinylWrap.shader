@@ -42,8 +42,12 @@ Shader "CarExpert/VinylWrap"
             float4 _WrapBubbles[MAX_BUBBLES]; // xyz object pos, w radius (object units)
             float  _WrapBubbleCount;
             float  _WrapObjScale;
+            float  _WrapAllSides;     // 1 = bumpers, fenders...: no inside to hide, skip the outer-skin test
+            float4 _WrapBodyArea;     // x = 1: atlas car, film only on the body-colour area (uv.y >= y)
+            float4 _WrapLightMap_ST;  // the material's emission map: non-black = a light (never covered)
+            TEXTURE2D(_WrapLightMap); SAMPLER(sampler_WrapLightMap);
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -52,6 +56,7 @@ Shader "CarExpert/VinylWrap"
                 float3 positionOS : TEXCOORD2;
                 float3 posCar     : TEXCOORD3;
                 float3 normalCar  : TEXCOORD4;
+                float2 uv         : TEXCOORD5;
             };
 
             Varyings vert (Attributes v)
@@ -63,6 +68,7 @@ Shader "CarExpert/VinylWrap"
                 o.positionOS = v.positionOS.xyz;
                 o.posCar     = mul(_WrapObjToCar, float4(v.positionOS.xyz, 1)).xyz;
                 o.normalCar  = mul((float3x3)_WrapObjToCar, v.normalOS);
+                o.uv         = v.uv * _WrapLightMap_ST.xy + _WrapLightMap_ST.zw;
                 return o;
             }
 
@@ -91,12 +97,21 @@ Shader "CarExpert/VinylWrap"
                 float3 uvw = (i.posCar - _WrapCarMin.xyz) / max(_WrapCarSize.xyz, 1e-3);
                 float3 nCar = normalize(i.normalCar);
                 float3 fromCenter = (uvw - 0.5) * 4.0 / max(_WrapCarSize.xyz, 1e-3);
-                float exterior = smoothstep(-0.05, 0.2, dot(nCar, normalize(fromCenter + 1e-5)));
+                float exterior = _WrapAllSides > 0.5 ? 1.0 : smoothstep(-0.05, 0.2, dot(nCar, normalize(fromCenter + 1e-5)));
                 if (_WrapCabinTest > 0.5 && all(uvw > _WrapCabinMin.xyz) && all(uvw < _WrapCabinMax.xyz))
                 {
                     float side = uvw.x < 0.5 ? -1.0 : 1.0;
                     exterior *= smoothstep(0.3, 0.5, nCar.x * side);
                 }
+                // atlas cars: the body-colour area is the outside paintwork (door shuts, pillars, mirror tops
+                // included), everything else in the atlas is trim / interior / lights
+                if (_WrapBodyArea.x > 0.5)
+                {
+                    float vv = i.uv.y - floor(i.uv.y - 1e-4); // wrap tiling, keep v = 1 at the top
+                    exterior = step(_WrapBodyArea.y, vv);
+                }
+                float3 glow = SAMPLE_TEXTURE2D(_WrapLightMap, sampler_WrapLightMap, i.uv).rgb;
+                exterior *= 1.0 - saturate(max(glow.r, max(glow.g, glow.b)) * 4.0);
                 if (exterior <= 0.001) return 0;
 
                 // ---- how much of the film is on (laid from / peeled at the origin)
