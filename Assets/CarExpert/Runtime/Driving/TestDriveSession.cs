@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CarExpert.Vehicle;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -51,6 +52,7 @@ namespace CarExpert.Driving
             {
                 var test = SceneManager.GetSceneByName(TestDriveSceneName);
                 if (test.IsValid()) SceneManager.SetActiveScene(test); // its lighting / skybox
+                SwapInSourceCarModel(test);
                 CopyLookToTestCar(test);
                 IsDriving = true;
                 _busy = false;
@@ -92,6 +94,44 @@ namespace CarExpert.Driving
             }
         }
 
+        /// <summary>
+        /// The test drive scene comes with the sedan. A garage car with its own drivable copy (<see cref="CarModel"/>)
+        /// replaces it, in the same spot, and the driver camera and HUD follow the new car.
+        /// </summary>
+        private static void SwapInSourceCarModel(Scene test)
+        {
+            if (_sourceCar == null || !test.IsValid()) return;
+            var model = _sourceCar.GetComponent<CarModel>();
+            if (model == null || model.DrivePrefab == null) return;
+
+            VehicleDriveController old = null;
+            foreach (var root in test.GetRootGameObjects())
+            {
+                old = root.GetComponentInChildren<VehicleDriveController>(true);
+                if (old != null) break;
+            }
+            if (old == null) return;
+
+            var pose = old.transform;
+            var car = Object.Instantiate(model.DrivePrefab, pose.position, pose.rotation);
+            car.name = model.DisplayName + " (Test Drive)";
+            SceneManager.MoveGameObjectToScene(car, test);
+            old.gameObject.SetActive(false);
+            Object.Destroy(old.gameObject);
+
+            var controller = car.GetComponent<VehicleDriveController>();
+            var eye = car.transform.Find("Driver Eye");
+            foreach (var root in test.GetRootGameObjects())
+            {
+                foreach (var cam in root.GetComponentsInChildren<DriverCamera>(true))
+                {
+                    cam.Configure(controller, eye);
+                    if (eye != null) cam.transform.SetPositionAndRotation(eye.position, eye.rotation);
+                }
+                foreach (var hud in root.GetComponentsInChildren<TestDriveHud>(true)) hud.Configure(controller);
+            }
+        }
+
         /// <summary>The test car gets the garage car's vinyl wraps (with their bubbles) and window tint.</summary>
         private static void CopyLookToTestCar(Scene test)
         {
@@ -100,7 +140,7 @@ namespace CarExpert.Driving
             if (source == null) return;
             foreach (var root in test.GetRootGameObjects())
             {
-                var car = root.GetComponentInChildren<VehicleDriveController>(true);
+                var car = root.GetComponentInChildren<VehicleDriveController>(); // active only: skips a swapped-out car
                 if (car == null) continue;
                 var target = car.GetComponent<Customization.CarFilms>();
                 if (target == null) target = car.gameObject.AddComponent<Customization.CarFilms>();

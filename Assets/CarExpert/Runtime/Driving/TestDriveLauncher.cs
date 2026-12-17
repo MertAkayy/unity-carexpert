@@ -7,7 +7,7 @@ using UnityEngine.SceneManagement;
 namespace CarExpert.Driving
 {
     /// <summary>
-    /// Garage side of the test drive: look at a sedan (within reach) and press T to take it for a test drive.
+    /// Garage side of the test drive: look at a car (within reach) and press T to take it for a test drive.
     /// Added to the first-person player automatically, so existing garage scenes need no changes.
     /// </summary>
     public class TestDriveLauncher : MonoBehaviour
@@ -52,8 +52,9 @@ namespace CarExpert.Driving
             for (var t = hitT; t != null; t = t.parent)
                 if (t.GetComponentInChildren<VehicleWindow>(true) != null)
                 {
+                    var model = hitT.GetComponentInParent<CarModel>();
                     var films = hitT.GetComponentInParent<Customization.CarFilms>();
-                    _carRoot = films != null ? films.transform : t;
+                    _carRoot = model != null ? model.transform : films != null ? films.transform : t;
                     return true;
                 }
             return false;
@@ -65,7 +66,9 @@ namespace CarExpert.Driving
             if (!_aimingAtCar && !error) return;
             _style ??= new GUIStyle(GUI.skin.label) { fontSize = 15, alignment = TextAnchor.MiddleCenter, wordWrap = true };
             _style.normal.textColor = error ? new Color(1f, 0.55f, 0.4f) : Color.white;
-            string text = error ? TestDriveSession.LastError : $"[{key}] Take this sedan for a test drive";
+            var model = _carRoot != null ? _carRoot.GetComponentInParent<CarModel>() : null;
+            string carName = model != null ? model.DisplayName : "sedan";
+            string text = error ? TestDriveSession.LastError : $"[{key}] Take this {carName} for a test drive";
             var r = new Rect(Screen.width * 0.5f - 260f, Screen.height * 0.5f + 70f, 520f, error ? 44f : 26f);
             var prev = GUI.color;
             GUI.color = new Color(0f, 0f, 0f, 0.4f);

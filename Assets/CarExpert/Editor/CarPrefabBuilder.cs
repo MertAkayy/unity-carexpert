@@ -1,0 +1,386 @@
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using CarExpert.Inspection;
+using CarExpert.Repair;
+using CarExpert.Surface;
+using CarExpert.Vehicle;
+using UnityEditor;
+using UnityEngine;
+
+namespace CarExpert.Editor
+{
+    /// <summary>
+    /// Turns Polygon Street Racer car presets into CarExpert cars with the same features as the sedan:
+    ///  - Tools > CarExpert > Cars > Build Car Prefabs: every prefab in <see cref="SourceFolder"/> becomes
+    ///    Assets/CarExpert/Vehicles/Cars/CarExpert_&lt;Car&gt;.prefab (garage) plus Drive/CarExpert_&lt;Car&gt;_Drive.prefab (test drive).
+    ///  - Tools > CarExpert > Cars > Add Car Test Bay To Scene: a spot that shows the cars one at a time ([ / ] in Play mode).
+    /// The source prefabs are never changed. Re-run after adding presets; existing outputs are rebuilt.
+    ///
+    /// Garage car: doors, hood, trunk / tailgate open (VehicleHingedPart; hinge side and direction worked out from each
+    /// part's mesh), door windows go down (VehicleWindow), CarSurface (starts dirty: wash, paint, sand), demo UV paint
+    /// conditions, a rust patch that moves to a random panel every Play, CarModel (name + drivable copy).
+    /// Vinyl wrap / window tint (CarFilms) and wash runoff are added at runtime, as on the sedan.
+    /// </summary>
+    public static class CarPrefabBuilder
+    {
+        public const string SourceFolder = "Assets/PolygonStreetRacer/Cars";
+        public const string OutputFolder = "Assets/CarExpert/Vehicles/Cars";
+        public const string DriveFolder = OutputFolder + "/Drive";
+        public const float StartDirt = 0.6f;
+
+        private const float DoorAngle = 68f, HoodAngle = 60f, TrunkAngle = 70f, TailgateAngle = 80f;
+
+        private static readonly Regex DoorRx = new(@"_Door_(LF|RF|LR|RR|L|R)$");
+        private static readonly Regex BonnetRx = new(@"_Bonnet_\d+$");
+        private static readonly Regex BootRx = new(@"_Boot(_\d+)?$");
+        private static readonly Regex TailgateRx = new(@"_Tailgate$");
+        private static readonly Regex PrefixRx = new(@"^(SM_Veh_[A-Za-z]+_\d+)_");
+
+        // ------------------------------------------------------------------ menus
+
+        [MenuItem("Tools/CarExpert/Cars/Build Car Prefabs", false, 0)]
+        private static void BuildAllMenu()
+        {
+            var built = BuildAll();
+            EditorUtility.DisplayDialog("CarExpert",
+                built.Count == 0
+                    ? $"No car prefabs found in {SourceFolder}."
+                    : $"Built {built.Count} cars in {OutputFolder}.\n\nNext: Tools > CarExpert > Cars > Add Car Test Bay To Scene.",
+                "OK");
+            if (built.Count > 0) EditorGUIUtility.PingObject(built[0]);
+        }
+
+        [MenuItem("Tools/CarExpert/Cars/Add Car Test Bay To Scene", false, 1)]
+        private static void AddTestBayMenu()
+        {
+            var cars = LoadBuiltCars();
+            if (cars.Count == 0)
+            {
+                cars = BuildAll();
+                if (cars.Count == 0)
+                {
+                    EditorUtility.DisplayDialog("CarExpert", $"No car prefabs found in {SourceFolder}.", "OK");
+                    return;
+                }
+            }
+
+            var bay = Object.FindFirstObjectByType<CarTestBay>();
+            if (bay == null)
+            {
+                var go = new GameObject("Car Test Bay");
+                Undo.RegisterCreatedObjectUndo(go, "Add Car Test Bay");
+                go.transform.position = GroundPointInView();
+                bay = go.AddComponent<CarTestBay>();
+            }
+            else Undo.RecordObject(bay, "Update Car Test Bay");
+            bay.Cars = cars.ToArray();
+            EditorUtility.SetDirty(bay);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(bay.gameObject.scene);
+            Selection.activeGameObject = bay.gameObject;
+            SceneView.lastActiveSceneView?.FrameSelected();
+            Debug.Log($"[CarExpert] Car Test Bay has {cars.Count} cars. Move it to a free spot (the blue box is the car's size, the line points to its front).", bay);
+        }
+
+        // ------------------------------------------------------------------ build
+
+        public static List<GameObject> BuildAll()
+        {
+            var built = new List<GameObject>();
+            var guids = AssetDatabase.FindAssets("t:Prefab", new[] { SourceFolder });
+            var paths = guids.Select(AssetDatabase.GUIDToAssetPath).Distinct().OrderBy(p => p).ToList();
+            var usedNames = new HashSet<string>();
+            try
+            {
+                for (int i = 0; i < paths.Count; i++)
+                {
+                    EditorUtility.DisplayProgressBar("CarExpert", $"Building {Path.GetFileNameWithoutExtension(paths[i])}", (float)i / paths.Count);
+                    var source = AssetDatabase.LoadAssetAtPath<GameObject>(paths[i]);
+                    if (source == null) continue;
+                    var prefab = Build(source, usedNames);
+                    if (prefab != null) built.Add(prefab);
+                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+            AssetDatabase.SaveAssets();
+            return built;
+        }
+
+        private static List<GameObject> LoadBuiltCars() =>
+            AssetDatabase.FindAssets("t:Prefab", new[] { OutputFolder })
+                .Select(AssetDatabase.GUIDToAssetPath)
+                .Where(p => !p.StartsWith(DriveFolder + "/"))
+                .OrderBy(p => p)
+                .Select(AssetDatabase.LoadAssetAtPath<GameObject>)
+                .Where(g => g != null && g.GetComponent<CarModel>() != null)
+                .ToList();
+
+        /// <summary>Builds the garage and drive prefabs for one preset. Returns the garage prefab.</summary>
+        public static GameObject Build(GameObject source, HashSet<string> usedNames)
+        {
+            var instance = (GameObject)PrefabUtility.InstantiatePrefab(source);
+            PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            instance.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            instance.transform.localScale = Vector3.one;
+
+            var prefix = instance.GetComponentsInChildren<Transform>(true)
+                .Select(t => PrefixRx.Match(t.name)).FirstOrDefault(m => m.Success)?.Groups[1].Value;
+            if (prefix == null)
+            {
+                Debug.LogWarning($"[CarExpert] {source.name}: no SM_Veh_<Type>_01_ parts found; skipped.");
+                Object.DestroyImmediate(instance);
+                return null;
+            }
+
+            (string fileName, string displayName) = Names(source.name, usedNames);
+            var car = new GameObject("CarExpert_" + fileName);
+            try
+            {
+                // The preset's root is the body mesh: keep it as a child "<prefix>_Body" and move the parts next to it.
+                foreach (var child in instance.transform.Cast<Transform>().ToList())
+                    child.SetParent(car.transform, true);
+                instance.name = prefix + "_Body";
+                instance.transform.SetParent(car.transform, false);
+                instance.transform.SetAsFirstSibling();
+
+                SetupGarageCar(car, prefix, displayName);
+
+                Directory.CreateDirectory(DriveFolder);
+                string path = $"{OutputFolder}/CarExpert_{fileName}.prefab";
+                string drivePath = $"{DriveFolder}/CarExpert_{fileName}_Drive.prefab";
+
+                // drivable copy first, so the garage car can point at it
+                var drive = Object.Instantiate(car);
+                drive.name = car.name + "_Drive";
+                GameObject drivePrefab;
+                try
+                {
+                    StripForDriving(drive);
+                    TestDriveSceneBuilder.MakeDrivable(drive);
+                    drivePrefab = PrefabUtility.SaveAsPrefabAsset(drive, drivePath);
+                }
+                finally
+                {
+                    Object.DestroyImmediate(drive);
+                }
+
+                car.GetComponent<CarModel>().DrivePrefab = drivePrefab;
+                var prefab = PrefabUtility.SaveAsPrefabAsset(car, path, out bool ok);
+                if (!ok) Debug.LogError($"[CarExpert] Failed to save {path}");
+                else Debug.Log($"[CarExpert] {displayName}: {path}", prefab);
+                return prefab;
+            }
+            finally
+            {
+                Object.DestroyImmediate(car);
+                if (instance != null) Object.DestroyImmediate(instance);
+            }
+        }
+
+        /// <summary>"SM_Veh_Muscle_Preset_02" → ("Muscle_02", "Muscle 02"); duplicates get B, C...</summary>
+        private static (string file, string display) Names(string sourceName, HashSet<string> used)
+        {
+            string n = Regex.Replace(sourceName, @"\s*\(\d+\)$", "");
+            n = Regex.Replace(n, @"\s+\d+$", "");
+            n = n.Replace("SM_Veh_", "").Replace("_Preset", "").Trim();
+            string file = n, letter = "";
+            for (char c = 'B'; used.Contains(file); c++) { letter = c.ToString(); file = $"{n}_{letter}"; }
+            used.Add(file);
+            string display = n.Replace('_', ' ') + (letter.Length > 0 ? " " + letter : "");
+            return (file, display);
+        }
+
+        // ------------------------------------------------------------------ garage car
+
+        private static void SetupGarageCar(GameObject car, string prefix, string displayName)
+        {
+            var t = car.transform;
+            var all = t.GetComponentsInChildren<Transform>(true);
+
+            var audio = car.AddComponent<AudioSource>();
+            audio.playOnAwake = false;
+            audio.spatialBlend = 1f;
+
+            var model = car.AddComponent<CarModel>();
+            model.DisplayName = displayName;
+
+            // ---- doors, hood, trunk / tailgate
+            var doors = all.Where(x => DoorRx.IsMatch(x.name) && x.GetComponent<MeshFilter>() != null).ToList();
+            bool fourDoor = doors.Count > 2;
+            foreach (var door in doors)
+            {
+                string code = DoorRx.Match(door.name).Groups[1].Value;
+                bool left = door.localPosition.x < 0f; // by position: some presets turn a door around
+                string label = code switch
+                {
+                    "LF" => "Front Left", "RF" => "Front Right", "LR" => "Rear Left", "RR" => "Rear Right",
+                    "L" => fourDoor ? "Front Left" : "Left", _ => fourDoor ? "Front Right" : "Right",
+                };
+                // hinged at the front edge (mesh behind the pivot) unless the mesh lies in front of it
+                bool frontHinge = CarOffset(door).z <= 0f;
+                float angle = (left ? DoorAngle : -DoorAngle) * (frontHinge ? 1f : -1f);
+                var part = Hinged(door, $"{label} Door", Vector3.up, angle, audio);
+                SetupWindow(part, label, audio);
+            }
+
+            foreach (var hood in all.Where(x => BonnetRx.IsMatch(x.name)))
+                // the edge away from the hinge lifts: front edge if the mesh lies in front of the pivot
+                Hinged(hood, "Hood", Vector3.right, CarOffset(hood).z >= 0f ? -HoodAngle : HoodAngle, audio);
+
+            foreach (var boot in all.Where(x => BootRx.IsMatch(x.name)))
+                Hinged(boot, "Trunk", Vector3.right, CarOffset(boot).z <= 0f ? TrunkAngle : -TrunkAngle, audio);
+
+            foreach (var gate in all.Where(x => TailgateRx.IsMatch(x.name)))
+                // hinged at the bottom (mesh above the pivot): the top swings back and down
+                Hinged(gate, "Tailgate", Vector3.right, CarOffset(gate).y >= 0f ? -TailgateAngle : TrunkAngle, audio);
+
+            // ---- wash, paint, sanding
+            var surface = car.AddComponent<CarSurface>();
+            var so = new SerializedObject(surface);
+            so.FindProperty("startDirt").floatValue = StartDirt;
+            so.ApplyModifiedPropertiesWithoutUndo();
+
+            // ---- UV inspection demo: hood factory, a local repaint on a left door, a full repaint on a right door,
+            //      body filler on the trunk / tailgate
+            var bonnet = all.FirstOrDefault(x => BonnetRx.IsMatch(x.name));
+            if (bonnet != null) Panel(bonnet, "hood", PaintCondition.FactoryPaint);
+            var leftDoor = doors.Where(d => d.localPosition.x < 0f).OrderByDescending(d => d.localPosition.z).FirstOrDefault();
+            if (leftDoor != null)
+            {
+                var b = MeshBounds(leftDoor);
+                Region(Panel(leftDoor, "door_left", PaintCondition.LocalRepaint), "UV_LocalRepaint", PaintMaskKind.Repaint,
+                    b.center + Vector3.down * (b.size.y * 0.12f),
+                    new Vector3(Mathf.Max(0.7f, b.size.x * 2f), b.size.y * 0.45f, b.size.z * 0.5f), 0.45f);
+            }
+            var rightDoor = doors.Where(d => d.localPosition.x > 0f).OrderByDescending(d => d.localPosition.z).FirstOrDefault();
+            if (rightDoor != null) Panel(rightDoor, "door_right", PaintCondition.FullRepaint);
+            var rear = all.FirstOrDefault(x => BootRx.IsMatch(x.name)) ?? all.FirstOrDefault(x => TailgateRx.IsMatch(x.name));
+            if (rear != null)
+                Region(Panel(rear, "trunk", PaintCondition.BodyFillerAndRepaint), "UV_BodyFiller", PaintMaskKind.BodyFiller,
+                    MeshBounds(rear).center, Vector3.one * 0.45f, 0.5f);
+
+            // ---- rust: starts on a right door, moves to a random door / hood / trunk every Play
+            var rustPanel = rightDoor ?? leftDoor ?? bonnet;
+            if (rustPanel != null)
+            {
+                var go = new GameObject("Rust Repair Spot");
+                go.transform.SetParent(rustPanel, false);
+                go.transform.localPosition = MeshBounds(rustPanel).center;
+                go.transform.rotation = Quaternion.LookRotation(rustPanel.localPosition.x > 0f ? Vector3.left : Vector3.right, Vector3.up); // +Z into the car
+                go.transform.localScale = new Vector3(0.5f, 0.34f, 0.5f);
+                var spot = go.AddComponent<RustRepairSpot>();
+                var rso = new SerializedObject(spot);
+                rso.FindProperty("displayName").stringValue = "Rust";
+                rso.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        private static VehicleHingedPart Hinged(Transform t, string label, Vector3 axis, float angle, AudioSource audio)
+        {
+            EnsureCollider(t.gameObject);
+            var part = t.gameObject.AddComponent<VehicleHingedPart>();
+            part.DisplayName = label;
+            part.HingeAxis = t.InverseTransformDirection(axis).normalized; // axis given in car space
+            part.OpenAngle = angle;
+            SetObject(part, "audioSource", audio);
+            return part;
+        }
+
+        /// <summary>The door's biggest glass slides down into the door; small fixed quarter glasses stay.</summary>
+        private static void SetupWindow(VehicleHingedPart door, string label, AudioSource audio)
+        {
+            var glass = door.GetComponentsInChildren<MeshFilter>(true)
+                .Where(mf => mf.transform != door.transform && mf.name.Contains("_Glass") && mf.sharedMesh != null)
+                .OrderByDescending(mf => { var s = mf.sharedMesh.bounds.size; return s.y * Mathf.Max(s.x, s.z); })
+                .FirstOrDefault();
+            if (glass == null)
+            {
+                Debug.LogWarning($"[CarExpert] {door.name}: no door glass found; no window.");
+                return;
+            }
+            EnsureCollider(glass.gameObject);
+            var window = glass.gameObject.AddComponent<VehicleWindow>();
+            window.DisplayName = $"{label} Window";
+            window.LowerDirection = Vector3.down;
+            float height = Vector3.Scale(glass.sharedMesh.bounds.size, glass.transform.lossyScale).y;
+            window.TravelDistance = Mathf.Clamp(height * 0.95f, 0.2f, 0.45f);
+            SetObject(window, "audioSource", audio);
+        }
+
+        private static PanelPaintInspection Panel(Transform t, string id, PaintCondition condition)
+        {
+            var panel = t.gameObject.AddComponent<PanelPaintInspection>();
+            panel.PanelId = id;
+            panel.Condition = condition;
+            return panel;
+        }
+
+        private static void Region(PanelPaintInspection panel, string name, PaintMaskKind kind, Vector3 localPos, Vector3 size, float softness)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(panel.transform, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = size;
+            var region = go.AddComponent<PaintMaskRegion>();
+            region.Kind = kind;
+            region.Shape = PaintMaskShape.Ellipsoid;
+            region.Softness = softness;
+        }
+
+        // ------------------------------------------------------------------ drive copy
+
+        /// <summary>Garage-only state doesn't go on the test drive (as with the sedan).</summary>
+        private static void StripForDriving(GameObject car)
+        {
+            foreach (var c in car.GetComponentsInChildren<RustRepairSpot>(true)) Object.DestroyImmediate(c.gameObject);
+            foreach (var c in car.GetComponentsInChildren<CarSurface>(true)) Object.DestroyImmediate(c);
+            var model = car.GetComponent<CarModel>();
+            if (model != null) model.DrivePrefab = null;
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        /// <summary>
+        /// From the part's pivot to the middle of its mesh, in car space (the car is at the origin while building).
+        /// Parts can be rotated (the Exotic's right door is turned 180°), so hinge directions are worked out here.
+        /// </summary>
+        private static Vector3 CarOffset(Transform t) => t.TransformPoint(MeshBounds(t).center) - t.position;
+
+        /// <summary>Bounds of a part's mesh in its own local space.</summary>
+        private static Bounds MeshBounds(Transform t)
+        {
+            var mf = t.GetComponent<MeshFilter>();
+            return mf != null && mf.sharedMesh != null ? mf.sharedMesh.bounds : new Bounds(Vector3.zero, Vector3.one * 0.5f);
+        }
+
+        private static void EnsureCollider(GameObject go)
+        {
+            if (go.GetComponent<Collider>() != null) return;
+            var mf = go.GetComponent<MeshFilter>();
+            if (mf != null && mf.sharedMesh != null)
+                go.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+        }
+
+        private static void SetObject(Object target, string field, Object value)
+        {
+            var so = new SerializedObject(target);
+            var prop = so.FindProperty(field);
+            if (prop == null) return;
+            prop.objectReferenceValue = value;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static Vector3 GroundPointInView()
+        {
+            var view = SceneView.lastActiveSceneView;
+            Vector3 p = view != null ? view.pivot : Vector3.zero;
+            if (Physics.Raycast(p + Vector3.up * 20f, Vector3.down, out var hit, 60f)) p = hit.point;
+            else p.y = 0f;
+            return p;
+        }
+    }
+}

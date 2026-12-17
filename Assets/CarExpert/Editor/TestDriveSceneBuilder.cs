@@ -147,20 +147,37 @@ namespace CarExpert.Editor
             var car = (GameObject)PrefabUtility.InstantiatePrefab(prefab);
             PrefabUtility.UnpackPrefabInstance(car, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
             car.name = "Sedan (Test Drive)";
+            controller = MakeDrivable(car);
+            return car;
+        }
+
+        /// <summary>
+        /// Sets up a car (unpacked, any Polygon Street Racer car) for driving: Rigidbody, WheelColliders, one body
+        /// box collider, VehicleDriveController + input, steering wheel and gauge animation, and a "Driver Eye".
+        /// Parts are found by name: body "*_Main_Body" or "*_Body", rims "*_Wheel_fl/fr/rl/rr" (plus the nearest
+        /// "SM_Veh_Attach_Wheel_*"), steering wheel "*_SteeringW" or "SM_Veh_Attach_Steering_Wheel_*" (the visible one),
+        /// gauges "SM_Veh_Attach_Speedometer_01*" (left = rev counter, right = speed).
+        /// </summary>
+        public static VehicleDriveController MakeDrivable(GameObject car)
+        {
             car.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity); // measure in car space
 
             // The garage uses per-part mesh colliders (doors, glass...). A driving car needs one convex body.
             foreach (var c in car.GetComponentsInChildren<Collider>(true)) Object.DestroyImmediate(c);
 
             var t = car.transform;
-            Bounds body = LocalBounds(t, Find(t, "SM_Veh_Sedan_01_Main_Body"));
+            var all = t.GetComponentsInChildren<Transform>(true);
+            var bodyPart = all.FirstOrDefault(x => x.name.EndsWith("_Main_Body")) ?? all.FirstOrDefault(x => x.name.EndsWith("_Body"));
+            Bounds body = LocalBounds(t, bodyPart);
 
             // ---- wheels: the rim object + the nearby wheel/tyre attachment, per corner
             var corners = new[] { ("FL", "fl", true), ("FR", "fr", true), ("RL", "rl", false), ("RR", "rr", false) };
-            var attachments = t.GetComponentsInChildren<Transform>(true).Where(x => x.name.StartsWith("SM_Veh_Attach_Wheel_08")).ToList();
+            var attachments = all.Where(x => x.name.StartsWith("SM_Veh_Attach_Wheel_") && x.gameObject.activeSelf).ToList();
 
-            var rb = car.AddComponent<Rigidbody>();
+            var rb = car.GetComponent<Rigidbody>();
+            if (rb == null) rb = car.AddComponent<Rigidbody>();
             rb.mass = 1300f;
+            rb.isKinematic = false;
 
             const float suspension = 0.2f, spring = 55000f, damper = 4500f, target = 0.5f;
             float sag = 1300f * 9.81f / 4f / spring; // compression under the car's weight
@@ -169,18 +186,22 @@ namespace CarExpert.Editor
             float wheelRadius = 0.4f, lowestWheel = 0f;
             foreach (var (label, suffix, front) in corners)
             {
-                var rim = Find(t, "SM_Veh_Sedan_01_Wheel_" + suffix);
-                if (rim == null) { Debug.LogWarning($"[CarExpert] Wheel '{suffix}' not found."); continue; }
+                var rim = all.FirstOrDefault(x => x.name.EndsWith("_Wheel_" + suffix));
+                if (rim == null) { Debug.LogWarning($"[CarExpert] {car.name}: wheel '{suffix}' not found."); continue; }
                 var visuals = new List<Transform> { rim };
                 var near = attachments.OrderBy(a => Vector3.Distance(Flat(a.position), Flat(rim.position))).FirstOrDefault();
                 if (near != null && Vector3.Distance(Flat(near.position), Flat(rim.position)) < 0.35f) visuals.Add(near);
 
+                // size from the visible parts (the stock rim is often switched off under a custom wheel)
+                var shown = visuals.Where(v => v.gameObject.activeSelf).ToList();
+                if (shown.Count == 0) shown = visuals;
                 var wb = new Bounds();
                 bool any = false;
-                foreach (var v in visuals)
-                    foreach (var r in v.GetComponentsInChildren<Renderer>())
+                foreach (var v in shown)
+                    foreach (var mf in v.GetComponentsInChildren<MeshFilter>(true))
                     {
-                        if (!any) { wb = r.bounds; any = true; } else wb.Encapsulate(r.bounds);
+                        var b = LocalBounds(t, mf.transform);
+                        if (!any) { wb = b; any = true; } else wb.Encapsulate(b);
                     }
                 wheelRadius = wb.extents.y;
                 lowestWheel = wb.center.y - wb.extents.y;
@@ -209,7 +230,7 @@ namespace CarExpert.Editor
             box.center = new Vector3(body.center.x, (bottom + body.max.y) * 0.5f, body.center.z);
             box.size = new Vector3(body.size.x * 0.96f, body.max.y - bottom, body.size.z * 0.97f);
 
-            controller = car.AddComponent<VehicleDriveController>();
+            var controller = car.AddComponent<VehicleDriveController>();
             var so = new SerializedObject(controller);
             var arr = so.FindProperty("wheels");
             arr.arraySize = wheels.Count;
@@ -229,13 +250,15 @@ namespace CarExpert.Editor
             car.AddComponent<VehicleDriveInput>();
 
             // ---- steering wheel: pivot + column axis from the wheel mesh (principal axes)
-            var steeringMesh = Find(t, "SM_Veh_Sedan_01_SteeringW");
+            var steeringMeshes = all.Where(x => (x.name.EndsWith("_SteeringW") || x.name.StartsWith("SM_Veh_Attach_Steering_Wheel_"))
+                                                && x.GetComponent<MeshFilter>() != null).ToList();
+            var steeringMesh = steeringMeshes.FirstOrDefault(x => x.gameObject.activeSelf) ?? steeringMeshes.FirstOrDefault();
             Vector3 wheelCenter = new(-0.41f, 1.05f, 0.39f);
             if (steeringMesh != null)
             {
                 Vector3 axis = FaceNormal(t, steeringMesh, out wheelCenter, new Vector3(0f, 0.34f, -0.94f));
-                var parts = new List<Transform> { steeringMesh };
-                var column = Find(t, "steering_wheel");
+                var parts = new List<Transform>(steeringMeshes); // the hidden stock wheel too, in case it's switched on later
+                var column = all.FirstOrDefault(x => x.name == "steering_wheel");
                 if (column != null)
                     foreach (var name in new[] { "horn", "Cylinder" })
                     {
@@ -244,13 +267,12 @@ namespace CarExpert.Editor
                     }
                 var anim = car.AddComponent<SteeringWheelAnimator>();
                 anim.Configure(controller, parts.ToArray(), wheelCenter, axis);
-                Debug.Log($"[CarExpert] Steering wheel pivot {wheelCenter:F3}, column axis {axis:F2}, parts: {string.Join(", ", parts.Select(p => p.name))}");
+                Debug.Log($"[CarExpert] {car.name}: steering wheel pivot {wheelCenter:F3}, column axis {axis:F2}, parts: {string.Join(", ", parts.Select(p => p.name))}");
             }
-            else Debug.LogWarning("[CarExpert] SM_Veh_Sedan_01_SteeringW not found: steering wheel won't turn.");
+            else Debug.LogWarning($"[CarExpert] {car.name}: no steering wheel found; it won't turn.");
 
             // ---- gauges: left dial = rev counter, right dial = speedometer
-            var dials = t.GetComponentsInChildren<Transform>(true)
-                .Where(x => x.name.StartsWith("SM_Veh_Attach_Speedometer_01"))
+            var dials = all.Where(x => x.name.StartsWith("SM_Veh_Attach_Speedometer_01") && x.gameObject.activeInHierarchy)
                 .OrderBy(x => x.position.x).ToList();
             if (dials.Count >= 2)
             {
@@ -266,7 +288,7 @@ namespace CarExpert.Editor
             eye.localPosition = new Vector3(wheelCenter.x, wheelCenter.y + 0.27f, wheelCenter.z - 0.5f);
             eye.localRotation = Quaternion.Euler(5f, 0f, 0f);
 
-            return car;
+            return controller;
         }
 
         private static WheelFrictionCurve Friction(float exSlip, float exVal, float asSlip, float asVal, float stiffness) => new()

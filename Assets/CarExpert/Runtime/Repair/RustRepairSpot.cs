@@ -44,7 +44,7 @@ namespace CarExpert.Repair
         [Tooltip("Every time Play starts (and on 'Reset Rust (New Shape)'), move the patch to a random decayable panel of the car, at a random spot where it fits.")]
         [SerializeField] private bool randomPlacementEveryPlay = true;
         [Tooltip("Regex on GameObject names: which panels can rust (each needs a Renderer and a Collider).")]
-        [SerializeField] private string decayablePartPattern = @"_Door_(LF|LR|RF|RR)$|_Bonnet_01$|_Boot$";
+        [SerializeField] private string decayablePartPattern = @"_Door_(LF|LR|RF|RR|L|R)$|_Bonnet_\d+$|_Boot(_\d+)?$|_Tailgate$";
 
         [Header("Completion")]
         [Tooltip("Rust removal counts as complete at this fraction (the last specks are cleared automatically).")]
@@ -376,6 +376,9 @@ namespace CarExpert.Repair
             if (partName.EndsWith("_Door_LR")) return "Rear Left Door";
             if (partName.EndsWith("_Door_RF")) return "Front Right Door";
             if (partName.EndsWith("_Door_RR")) return "Rear Right Door";
+            if (partName.EndsWith("_Door_L")) return "Left Door";
+            if (partName.EndsWith("_Door_R")) return "Right Door";
+            if (partName.EndsWith("_Tailgate")) return "Tailgate";
             if (partName.Contains("_Bonnet")) return "Hood";
             if (partName.Contains("_Boot")) return "Trunk";
             return partName;

@@ -40,6 +40,8 @@ Shader "CarExpert/CarSurface"
             float  _SurfCabinTest;   // 1 = this renderer contains cabin interior (body shell)
             float4 _SurfCabinMin;    // cabin box, volume uvw space
             float4 _SurfCabinMax;
+            float4 _SurfLightMap_ST; // the material's emission map: non-black = a light (never painted)
+            float  _SurfAllSides;    // 1 = bumpers, fenders...: no inside to hide, skip the outer-skin test
             float  _SurfWrapped;     // 1 = a vinyl film covers this part: no paint / bare metal (CarFilms)
 
             // UV flashlight globals (set by UVFlashlight, shared with CarExpertUVFluorescence)
@@ -51,8 +53,9 @@ Shader "CarExpert/CarSurface"
 
             TEXTURE3D(_SurfState); SAMPLER(sampler_SurfState);
             TEXTURE3D(_SurfPaint); SAMPLER(sampler_SurfPaint);
+            TEXTURE2D(_SurfLightMap); SAMPLER(sampler_SurfLightMap);
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -61,6 +64,7 @@ Shader "CarExpert/CarSurface"
                 float3 uvw        : TEXCOORD2;
                 float3 positionOS : TEXCOORD3;
                 float3 normalCar  : TEXCOORD4;
+                float2 uv         : TEXCOORD5;
             };
 
             Varyings vert (Attributes v)
@@ -72,6 +76,7 @@ Shader "CarExpert/CarSurface"
                 o.uvw        = mul(_SurfObjToVol, float4(v.positionOS.xyz, 1)).xyz;
                 o.normalCar  = mul((float3x3)_SurfObjToCar, v.normalOS);
                 o.positionOS = v.positionOS.xyz;
+                o.uv         = v.uv * _SurfLightMap_ST.xy + _SurfLightMap_ST.zw;
                 return o;
             }
 
@@ -100,7 +105,7 @@ Shader "CarExpert/CarSurface"
                 // Interior faces (door cards, roof lining, floor) face inward and get nothing.
                 float3 fromCenter = (i.uvw - 0.5) * 4.0 / max(_SurfVolSize.xyz, 1e-3); // ellipsoid gradient
                 float outward = dot(normalize(i.normalCar), normalize(fromCenter + 1e-5));
-                float exterior = smoothstep(-0.05, 0.2, outward);
+                float exterior = _SurfAllSides > 0.5 ? 1.0 : smoothstep(-0.05, 0.2, outward);
 
                 // ...and nothing inside the cabin box (dashboard, trim seen through the windows),
                 // EXCEPT surfaces facing sideways out of the car: pillars, window frames, roof rails.
@@ -125,7 +130,11 @@ Shader "CarExpert/CarSurface"
                 // 0. bare metal where the sander went through the factory paint: steel grey, sanding swirls,
                 //    a sharp highlight, and a slightly feathered edge where the paint layers were cut.
                 float uncovered = 1.0 - saturate(_SurfWrapped);
-                float metal = saturate(s.a * 1.6 - 0.15) * _SurfPaintable * uncovered;
+
+                // lights (headlights, tail lights, indicators) share the panel's mesh: no paint, no bare metal on them
+                float3 glow = SAMPLE_TEXTURE2D(_SurfLightMap, sampler_SurfLightMap, i.uv).rgb;
+                float paintable = _SurfPaintable * (1.0 - saturate(max(glow.r, max(glow.g, glow.b)) * 4.0));
+                float metal = saturate(s.a * 1.6 - 0.15) * paintable * uncovered;
                 if (metal > 0.001)
                 {
                     float swirl = Noise(i.positionOS * 160.0) * 0.6 + Noise(i.positionOS * 45.0) * 0.4;
@@ -133,12 +142,12 @@ Shader "CarExpert/CarSurface"
                     float3 metalLit = steel * (lighting * 0.7 + 0.15) + mainLight.color * pow(saturate(dot(n, h)), 40.0) * 0.6;
                     // feathered rim: primer-grey ring around the metal (paint layers cut through)
                     float rim = saturate(s.a * 4.0) * (1.0 - metal);
-                    Over(c, a, float3(0.36, 0.36, 0.35) * lighting, rim * 0.85 * _SurfPaintable * uncovered);
+                    Over(c, a, float3(0.36, 0.36, 0.35) * lighting, rim * 0.85 * paintable * uncovered);
                     Over(c, a, metalLit, metal);
                 }
 
                 // 1. sprayed paint (opaque-ish, lit like a matte coat)
-                float paintA = saturate(p.a) * _SurfPaintable * (1.0 - saturate(_SurfWrapped));
+                float paintA = saturate(p.a) * paintable * (1.0 - saturate(_SurfWrapped));
                 Over(c, a, p.rgb * lighting, paintA);
 
                 // 2. dirt: blotchy grime

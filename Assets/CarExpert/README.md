@@ -52,6 +52,30 @@ on the older scripts in `Assets/Scripts`.
 | `Customization/CarFilms`, `Tools/VinylWrapTool`, `HeatGun`, `WindowTintTool`, `ExtraToolsBootstrap` | Vinyl wrap films (with air bubbles), heat gun, window tint. |
 | `Driving/*` | Test drive: `VehicleDriveController` (WheelCollider physics, automatic P/R/N/D), `VehicleDriveInput`, `SteeringWheelAnimator`, `DashboardGauges`, `DriverCamera`, `TestDriveHud`, `TestDriveSession` / `TestDriveLauncher` (garage ↔ test drive). |
 
+## More cars (Polygon Street Racer presets)
+
+Every car preset in `Assets/PolygonStreetRacer/Cars` can become a CarExpert car with the sedan's features.
+
+1. **Tools > CarExpert > Cars > Build Car Prefabs**. For each preset it saves
+   `Vehicles/Cars/CarExpert_<Car>.prefab` (garage) and `Vehicles/Cars/Drive/CarExpert_<Car>_Drive.prefab` (test drive).
+   The presets themselves are not changed. Run it again after adding presets.
+2. **Tools > CarExpert > Cars > Add Car Test Bay To Scene** puts a *Car Test Bay* where the Scene view looks (blue box =
+   car size, the line points to the front). Move it to a free spot and save the scene.
+3. Press Play. The bay shows one car at a time; **[** and **]** switch to the previous / next car. The label at the top
+   shows which car it is. Each new car starts fresh.
+
+Each car gets:
+- doors, hood and trunk (the Ute: tailgate) that open with **E**. The hinge side and direction come from each
+  part's mesh, so check them on every car.
+- door windows that go down with **E**: aim at the glass. These cars have no separate door handles.
+- `CarSurface` starting dirty (0.6): wash, paint gun, sander.
+- UV paint demo: a local repaint on the front left door, a full repaint on the right door, and body filler on the
+  trunk or tailgate.
+- a rust patch that moves to a random door, hood or trunk every Play.
+- vinyl wrap, heat gun and window tint (added at runtime, as on the sedan).
+- **T** test drive in the same car: `CarModel` points at its drive prefab, which replaces the sedan on the test track.
+  Steering wheel, gauges (when the car has two dials) and the driver's eye are set up from the car's own parts.
+
 ## Cleaning up trash
 
 Look at a trash bag or cardboard box and press **E** to pick it up. Carry it to the skip, look at the skip and press **E**:
