@@ -52,6 +52,72 @@ namespace CarExpert.Editor
             if (built.Count > 0) EditorGUIUtility.PingObject(built[0]);
         }
 
+        public const string MainCarPath = OutputFolder + "/CarExpert_Sedan_01_B.prefab";
+
+        /// <summary>
+        /// Swaps the original sedan (CarExpert_Sedan) in the open scene for Sedan 01 B: same place and heading, wheels
+        /// on the same ground. Undoable; save the scene afterwards.
+        /// </summary>
+        [MenuItem("Tools/CarExpert/Cars/Replace Original Sedan With Sedan 01 B", false, 2)]
+        private static void ReplaceOriginalSedanMenu()
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(MainCarPath);
+            if (prefab == null)
+            {
+                EditorUtility.DisplayDialog("CarExpert", $"{MainCarPath} not found.\nRun Tools > CarExpert > Cars > Build Car Prefabs first.", "OK");
+                return;
+            }
+
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            var old = new List<GameObject>();
+            foreach (var root in scene.GetRootGameObjects())
+                foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                {
+                    var go = t.gameObject;
+                    bool fromPrefab = PrefabUtility.IsOutermostPrefabInstanceRoot(go)
+                                      && PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(go) == SedanPrefabBuilder.OutputPath;
+                    bool unpacked = go.name == "CarExpert_Sedan" && !PrefabUtility.IsPartOfPrefabInstance(go);
+                    if ((fromPrefab || unpacked) && !old.Any(o => t.IsChildOf(o.transform))) old.Add(go);
+                }
+            if (old.Count == 0)
+            {
+                EditorUtility.DisplayDialog("CarExpert", $"No original sedan (CarExpert_Sedan) in the scene \"{scene.name}\".", "OK");
+                return;
+            }
+
+            Undo.SetCurrentGroupName("Replace Original Sedan");
+            int group = Undo.GetCurrentGroup();
+            GameObject last = null;
+            foreach (var car in old)
+            {
+                var t = car.transform;
+                var replacement = (GameObject)PrefabUtility.InstantiatePrefab(prefab, scene);
+                Undo.RegisterCreatedObjectUndo(replacement, "Replace Original Sedan");
+                if (t.parent != null) replacement.transform.SetParent(t.parent, false);
+                replacement.transform.SetPositionAndRotation(t.position, t.rotation);
+                replacement.transform.SetSiblingIndex(t.GetSiblingIndex());
+                // wheels on the same ground: line up the lowest points of the two cars
+                if (RendererBottom(car, out float oldBottom) && RendererBottom(replacement, out float newBottom))
+                    replacement.transform.position += Vector3.up * (oldBottom - newBottom);
+                Undo.DestroyObjectImmediate(car);
+                last = replacement;
+            }
+            Undo.CollapseUndoOperations(group);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
+            Selection.activeGameObject = last;
+            EditorUtility.DisplayDialog("CarExpert",
+                $"Replaced {old.Count} original sedan(s) with Sedan 01 B. Check its place, then save the scene (Ctrl+S).", "OK");
+        }
+
+        private static bool RendererBottom(GameObject car, out float bottom)
+        {
+            bottom = float.MaxValue;
+            foreach (var r in car.GetComponentsInChildren<Renderer>())
+                if (r.enabled && r.gameObject.activeInHierarchy && !(r is ParticleSystemRenderer))
+                    bottom = Mathf.Min(bottom, r.bounds.min.y);
+            return bottom < float.MaxValue;
+        }
+
         [MenuItem("Tools/CarExpert/Cars/Add Car Test Bay To Scene", false, 1)]
         private static void AddTestBayMenu()
         {
@@ -311,6 +377,8 @@ namespace CarExpert.Editor
             window.LowerDirection = Vector3.down;
             float height = Vector3.Scale(glass.sharedMesh.bounds.size, glass.transform.lossyScale).y;
             window.TravelDistance = Mathf.Clamp(height * 0.95f, 0.2f, 0.45f);
+            // the lowered glass is cut off at the sill, so it can't be seen through the door card
+            glass.gameObject.AddComponent<WindowSillClip>().Bake(glass.sharedMesh, -window.LowerDirection);
             SetObject(window, "audioSource", audio);
         }
 
