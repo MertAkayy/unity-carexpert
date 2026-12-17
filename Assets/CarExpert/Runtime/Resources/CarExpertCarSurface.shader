@@ -41,6 +41,7 @@ Shader "CarExpert/CarSurface"
             float4 _SurfCabinMin;    // cabin box, volume uvw space
             float4 _SurfCabinMax;
             float4 _SurfLightMap_ST; // the material's emission map: non-black = a light (never painted)
+            float4 _SurfBodyArea;    // x = 1: atlas car, paint only on the body-colour area (uv.y >= y)
             float  _SurfAllSides;    // 1 = bumpers, fenders...: no inside to hide, skip the outer-skin test
             float  _SurfWrapped;     // 1 = a vinyl film covers this part: no paint / bare metal (CarFilms)
 
@@ -115,7 +116,17 @@ Shader "CarExpert/CarSurface"
                     float sideOut = normalize(i.normalCar).x * side;      // > 0 = facing out of that side
                     exterior *= smoothstep(0.3, 0.5, sideOut);
                 }
-                if (exterior <= 0.001) return 0;
+
+                // Where paint can show. Atlas cars: exactly the body-colour area of the texture (outer skin, door edges,
+                // pillars, mirror caps, under the bonnet edge); interior, glass, lights and trim use other areas.
+                // Other cars: the outer-skin test above.
+                float paintVis = exterior;
+                if (_SurfBodyArea.x > 0.5)
+                {
+                    float vv = i.uv.y - floor(i.uv.y - 1e-4); // wrap tiling, keep v = 1 at the top
+                    paintVis = step(_SurfBodyArea.y, vv);
+                }
+                if (exterior <= 0.001 && paintVis <= 0.001) return 0;
 
                 float3 n = normalize(i.normalWS);
                 Light mainLight = GetMainLight();
@@ -133,7 +144,7 @@ Shader "CarExpert/CarSurface"
 
                 // lights (headlights, tail lights, indicators) share the panel's mesh: no paint, no bare metal on them
                 float3 glow = SAMPLE_TEXTURE2D(_SurfLightMap, sampler_SurfLightMap, i.uv).rgb;
-                float paintable = _SurfPaintable * (1.0 - saturate(max(glow.r, max(glow.g, glow.b)) * 4.0));
+                float paintable = _SurfPaintable * paintVis * (1.0 - saturate(max(glow.r, max(glow.g, glow.b)) * 4.0));
                 float metal = saturate(s.a * 1.6 - 0.15) * paintable * uncovered;
                 if (metal > 0.001)
                 {
@@ -152,18 +163,18 @@ Shader "CarExpert/CarSurface"
 
                 // 2. dirt: blotchy grime
                 float grime = Noise(i.positionOS * 22.0) * 0.6 + Noise(i.positionOS * 70.0) * 0.4;
-                float dirtA = saturate(s.r * 1.2 * (0.55 + 0.6 * grime)) * _SurfDirtColor.a;
+                float dirtA = saturate(s.r * 1.2 * (0.55 + 0.6 * grime)) * _SurfDirtColor.a * exterior;
                 dirtA *= 1.0 - paintA;   // fresh paint covers the grime (painted parts only)
                 Over(c, a, _SurfDirtColor.rgb * lighting, dirtA);
 
                 // 3. wet: darkens what's under it + a glossy highlight
-                float wet = saturate(s.b);
+                float wet = saturate(s.b) * exterior;
                 Over(c, a, float3(0, 0, 0), wet * 0.22);
                 c += mainLight.color * pow(saturate(dot(n, h)), 80.0) * wet * 0.6;
 
                 // 4. foam: thick white bubbles
                 float bubbles = Noise(i.positionOS * 55.0) * 0.65 + Noise(i.positionOS * 150.0) * 0.35;
-                float foamA = saturate(s.g * 1.6 - (1.0 - bubbles) * 0.5);
+                float foamA = saturate(s.g * 1.6 - (1.0 - bubbles) * 0.5) * exterior;
                 Over(c, a, _SurfFoamColor.rgb * (lighting * 0.75 + 0.25), foamA);
 
                 // 5. UV light: sprayed paint is a repaint, so it fluoresces inside the beam
@@ -184,7 +195,7 @@ Shader "CarExpert/CarSurface"
                     c += _CE_UVRepaintColor.rgb * (_CE_UVSprayedPaint * paintA * covered * beam * mottling);
                 }
 
-                return half4(c * exterior, a * exterior);
+                return half4(c, a); // dirt, wet and foam are already limited to the outer skin
             }
             ENDHLSL
         }

@@ -81,6 +81,12 @@ namespace CarExpert.Surface
         [Tooltip("Parts with no inside worth hiding: they skip the 'outer skin only' test, so their lower lips and " +
                  "under-curves take paint and dirt too.")]
         [SerializeField] private string allSidesNamePattern = "Bumper|Fender|Skirt|Spoiler";
+        [Tooltip("Texture-atlas cars: renderers whose base texture name matches take paint exactly where the texture " +
+                 "shows the body colour (door edges, pillars, mirror caps, bonnet...), instead of by part name. " +
+                 "Interior, glass, lights and trim use other parts of the texture, so they stay unpainted.")]
+        [SerializeField] private string bodyAtlasPattern = @"^PolygonStreetRacer_Texture_\d+_[A-Z]$";
+        [Tooltip("Where the body-colour area starts in those textures (V, from the bottom). The pack's atlases: 0.5.")]
+        [Range(0f, 1f)] [SerializeField] private float bodyAreaStart = 0.5f;
 
         private const float DecayInterval = 0.25f;
 
@@ -116,6 +122,7 @@ namespace CarExpert.Surface
         private static readonly int ObjToVolId = Shader.PropertyToID("_SurfObjToVol");
         private static readonly int PaintableId = Shader.PropertyToID("_SurfPaintable");
         private static readonly int AllSidesId = Shader.PropertyToID("_SurfAllSides");
+        private static readonly int BodyAreaId = Shader.PropertyToID("_SurfBodyArea");
         private static readonly int LightMapId = Shader.PropertyToID("_SurfLightMap");
         private static readonly int LightMapStId = Shader.PropertyToID("_SurfLightMap_ST");
         private static readonly int EmissionMapId = Shader.PropertyToID("_EmissionMap");
@@ -393,6 +400,12 @@ namespace CarExpert.Surface
         private void AttachOverlay()
         {
             var allSides = string.IsNullOrEmpty(allSidesNamePattern) ? null : new Regex(allSidesNamePattern, RegexOptions.IgnoreCase);
+            Regex bodyAtlas = null;
+            if (!string.IsNullOrEmpty(bodyAtlasPattern))
+            {
+                try { bodyAtlas = new Regex(bodyAtlasPattern); }
+                catch (System.ArgumentException) { Debug.LogWarning($"[CarExpert] {name}: bad Body Atlas Pattern.", this); }
+            }
             var cabinExempt = new Regex(string.IsNullOrEmpty(cabinExemptNamePattern) ? "$^" : cabinExemptNamePattern, RegexOptions.IgnoreCase);
             var paintable = new Regex(paintableNamePattern, RegexOptions.IgnoreCase);
             var notPaintable = string.IsNullOrEmpty(notPaintableNamePattern) ? null : new Regex(notPaintableNamePattern, RegexOptions.IgnoreCase);
@@ -405,7 +418,8 @@ namespace CarExpert.Surface
             foreach (var r in _renderers)
             {
                 bool isRootTrim = paintRootTrim && r.transform == transform;
-                bool canPaint = isRootTrim
+                bool atlas = UsesBodyAtlas(r, bodyAtlas);
+                bool canPaint = atlas || isRootTrim
                                 || (paintable.IsMatch(r.name)
                                     && (notPaintable == null || !notPaintable.IsMatch(r.name))
                                     && !UsesMaterial(r, notPaintableMat));
@@ -416,6 +430,7 @@ namespace CarExpert.Surface
                 block.SetMatrix(ObjToVolId, localToUvw * _closedPose[r.transform]);
                 block.SetFloat(PaintableId, canPaint ? 1f : 0f);
                 SetLightMask(block, r);
+                block.SetVector(BodyAreaId, new Vector4(atlas ? 1f : 0f, bodyAreaStart, 0f, 0f));
                 block.SetFloat(AllSidesId, allSides != null && allSides.IsMatch(r.name) ? 1f : 0f);
                 block.SetColor(DirtColorId, dirtColor * new Color(1, 1, 1, 0) + new Color(0, 0, 0, dirtOpacity));
                 block.SetColor(FoamColorId, foamColor);
@@ -441,17 +456,28 @@ namespace CarExpert.Surface
             Texture map = null;
             Vector4 st = new(1f, 1f, 0f, 0f);
             var mat = r.sharedMaterial;
-            if (mat != null && mat.HasProperty(EmissionMapId))
+            if (mat != null)
             {
-                map = mat.GetTexture(EmissionMapId);
-                // the emission map shares the base map's tiling (URP Lit)
-                int stFrom = mat.HasProperty(BaseMapId) ? BaseMapId : EmissionMapId;
-                var scale = mat.GetTextureScale(stFrom);
-                var offset = mat.GetTextureOffset(stFrom);
-                st = new Vector4(scale.x, scale.y, offset.x, offset.y);
+                if (mat.HasProperty(EmissionMapId)) map = mat.GetTexture(EmissionMapId);
+                // the base map's tiling (URP Lit: the emission map uses it too); also used for the body-colour area
+                int stFrom = mat.HasProperty(BaseMapId) ? BaseMapId : mat.HasProperty(EmissionMapId) ? EmissionMapId : -1;
+                if (stFrom != -1)
+                {
+                    var scale = mat.GetTextureScale(stFrom);
+                    var offset = mat.GetTextureOffset(stFrom);
+                    st = new Vector4(scale.x, scale.y, offset.x, offset.y);
+                }
             }
             block.SetTexture(LightMapId, map != null ? map : Texture2D.blackTexture);
             block.SetVector(LightMapStId, st);
+        }
+
+        private static bool UsesBodyAtlas(Renderer r, Regex pattern)
+        {
+            var mat = r.sharedMaterial;
+            if (pattern == null || mat == null || !mat.HasProperty(BaseMapId)) return false;
+            var tex = mat.GetTexture(BaseMapId);
+            return tex != null && pattern.IsMatch(tex.name);
         }
 
         private static bool UsesMaterial(Renderer r, Regex pattern)
