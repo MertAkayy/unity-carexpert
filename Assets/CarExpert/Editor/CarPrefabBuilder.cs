@@ -238,6 +238,9 @@ namespace CarExpert.Editor
                 // hinged at the bottom (mesh above the pivot): the top swings back and down
                 Hinged(gate, "Tailgate", Vector3.right, CarOffset(gate).y >= 0f ? -TailgateAngle : TrunkAngle, audio);
 
+            // ---- factory body colour (off = the texture's own colour; [K] in the test bay)
+            car.AddComponent<CarBodyColor>();
+
             // ---- wash, paint, sanding
             var surface = car.AddComponent<CarSurface>();
             var so = new SerializedObject(surface);

@@ -136,15 +136,25 @@ namespace CarExpert.Driving
         private static void CopyLookToTestCar(Scene test)
         {
             if (_sourceCar == null || !test.IsValid()) return;
-            var source = _sourceCar.GetComponent<Customization.CarFilms>();
-            if (source == null) return;
+            var films = _sourceCar.GetComponent<Customization.CarFilms>();
+            var body = _sourceCar.GetComponent<CarBodyColor>();
+            if (films == null && body == null) return;
             foreach (var root in test.GetRootGameObjects())
             {
                 var car = root.GetComponentInChildren<VehicleDriveController>(); // active only: skips a swapped-out car
                 if (car == null) continue;
-                var target = car.GetComponent<Customization.CarFilms>();
-                if (target == null) target = car.gameObject.AddComponent<Customization.CarFilms>();
-                source.CopyTo(target);
+                if (films != null)
+                {
+                    var target = car.GetComponent<Customization.CarFilms>();
+                    if (target == null) target = car.gameObject.AddComponent<Customization.CarFilms>();
+                    films.CopyTo(target);
+                }
+                if (body != null)
+                {
+                    var target = car.GetComponent<CarBodyColor>();
+                    if (target == null) target = car.gameObject.AddComponent<CarBodyColor>();
+                    body.CopyTo(target);
+                }
                 break;
             }
         }

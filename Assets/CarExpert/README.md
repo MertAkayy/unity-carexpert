@@ -75,6 +75,10 @@ Each car gets:
 - vinyl wrap, heat gun and window tint (added at runtime, as on the sedan).
 - **T** test drive in the same car: `CarModel` points at its drive prefab, which replaces the sedan on the test track.
   Steering wheel, gauges (when the car has two dials) and the driver's eye are set up from the car's own parts.
+- a factory body colour (`CarBodyColor`): in the test bay press **K** for a colour picker, or tick *Use Custom Color*
+  on the car in the Inspector. The colour replaces the top half of the car's texture (the pack's body-colour area) in
+  a copy made for that car only; lights, trim and plates keep their colours, and no texture files are changed.
+  The test drive car gets the same colour.
 
 ## Cleaning up trash
 
