@@ -59,6 +59,9 @@ Every car preset in `Assets/PolygonStreetRacer/Cars` can become a CarExpert car 
 1. **Tools > CarExpert > Cars > Build Car Prefabs**. For each preset it saves
    `Vehicles/Cars/CarExpert_<Car>.prefab` (garage) and `Vehicles/Cars/Drive/CarExpert_<Car>_Drive.prefab` (test drive).
    The presets themselves are not changed. Run it again after adding presets.
+   Muscle 03 is built twice: `CarExpert_Muscle_03` (no front bumper or spoiler, extra headlights) and
+   `CarExpert_Muscle_03_01` (with the front bumper and spoiler). Extra cars like this are listed in `Variants` in
+   `Editor/CarPrefabBuilder.cs`, with their edits in `RemovedParts`.
 2. **Tools > CarExpert > Cars > Add Car Test Bay To Scene** puts a *Car Test Bay* where the Scene view looks (blue box =
    car size, the line points to the front). Move it to a free spot and save the scene.
 3. Press Play. The bay shows one car at a time; **[** and **]** switch to the previous / next car. The label at the top
