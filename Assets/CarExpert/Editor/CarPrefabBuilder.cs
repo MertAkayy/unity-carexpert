@@ -165,7 +165,15 @@ namespace CarExpert.Editor
                     var source = AssetDatabase.LoadAssetAtPath<GameObject>(paths[i]);
                     if (source == null) continue;
                     var prefab = Build(source, usedNames);
-                    if (prefab != null) built.Add(prefab);
+                    if (prefab == null) continue;
+                    built.Add(prefab);
+                    // extra cars built from the same preset with their own edits
+                    if (Variants.TryGetValue(prefab.name.Substring("CarExpert_".Length), out var variants))
+                        foreach (var variant in variants)
+                        {
+                            var extra = Build(source, usedNames, variant);
+                            if (extra != null) built.Add(extra);
+                        }
                 }
             }
             finally
@@ -185,8 +193,11 @@ namespace CarExpert.Editor
                 .Where(g => g != null && g.GetComponent<CarModel>() != null)
                 .ToList();
 
-        /// <summary>Builds the garage and drive prefabs for one preset. Returns the garage prefab.</summary>
-        public static GameObject Build(GameObject source, HashSet<string> usedNames)
+        /// <summary>
+        /// Builds the garage and drive prefabs for one preset. Returns the garage prefab. <paramref name="variant"/>
+        /// names an extra car built from the same preset (see <see cref="Variants"/>).
+        /// </summary>
+        public static GameObject Build(GameObject source, HashSet<string> usedNames, string variant = null)
         {
             var instance = (GameObject)PrefabUtility.InstantiatePrefab(source);
             PrefabUtility.UnpackPrefabInstance(instance, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
@@ -202,7 +213,10 @@ namespace CarExpert.Editor
                 return null;
             }
 
-            (string fileName, string displayName) = Names(source.name, usedNames);
+            (string fileName, string displayName) = variant == null
+                ? Names(source.name, usedNames)
+                : (variant, variant.Replace('_', ' '));
+            usedNames.Add(fileName);
             var car = new GameObject("CarExpert_" + fileName);
             try
             {
@@ -270,6 +284,12 @@ namespace CarExpert.Editor
         private const string TyreMaterialGuid = "628d5bf286530f54db65f014273a35c6";   // Mat.mat
         private const string SedanBonnet01MeshGuid = "6453ff66886f44e4da00e6b64c740f29"; // SM_Veh_Sedan_01_Bonnet_01.fbx
 
+        /// <summary>Extra cars built from the same preset as a car, each with its own edits below.</summary>
+        private static readonly Dictionary<string, string[]> Variants = new()
+        {
+            ["Muscle_03"] = new[] { "Muscle_03_01" },
+        };
+
         private static readonly Dictionary<string, string[]> RemovedParts = new()
         {
             ["Exotic_01"] = new[] { "Attachments_Group/SM_Veh_Attach_Number_Plate_06 (1)", "Attachments_Group/SM_Veh_Attach_Number_Plate_06 (2)" },
@@ -284,6 +304,8 @@ namespace CarExpert.Editor
                 "Attachment_Group/SM_Veh_Attach_Number_Plate_08 (2)", "SM_Veh_Muscle_01_Front_Bumper_03",
                 "SM_Veh_Muscle_01_Spoiler_03", "SM_Veh_Muscle_01_Windscreen_Sticker_01",
             },
+            // Muscle 03 kept with its front bumper and spoiler
+            ["Muscle_03_01"] = new[] { "Attachment_Group/SM_Veh_Attach_Number_Plate_08 (2)", "SM_Veh_Muscle_01_Windscreen_Sticker_01" },
             ["Sedan_01"] = new[] { "Attachment_Group/SM_Veh_Attach_Number_Plate_01 (1)", "Attachment_Group/SM_Veh_Attach_Number_Plate_01 (2)" },
             ["Sedan_04"] = new[] { "SM_Veh_Sedan_01_Bonnet_04/SM_Veh_Attach_Scifi_Part_01" },
             ["Sports_01"] = new[] { "SM_Veh_Sports_01_Rear_Bumper_01/SM_Veh_Attach_Number_Plate_02 (2)" },
