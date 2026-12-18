@@ -33,6 +33,12 @@ namespace CarExpert.Core
             set => focusable = value;
         }
 
+        /// <summary>
+        /// Outline every part of a mesh with several materials, using hidden copies of the mesh (off by default:
+        /// cars and their parts keep the plain overlay so their own systems never meet the copies).
+        /// </summary>
+        public virtual bool OutlineAllParts => false;
+
         /// <summary>Whether interacting is currently allowed (e.g. a locked door returns false).</summary>
         public virtual bool CanInteract => isActiveAndEnabled;
 

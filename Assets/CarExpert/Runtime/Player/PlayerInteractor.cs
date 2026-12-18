@@ -1,5 +1,6 @@
 using CarExpert.Cleanup;
 using CarExpert.Core;
+using CarExpert.Placement;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -48,6 +49,13 @@ namespace CarExpert.Player
 
         private void Update()
         {
+            // moving a garage prop: PlayerPlacer handles the keys
+            if (PlayerPlacer.Active != null && PlayerPlacer.Active.gameObject == gameObject)
+            {
+                SetFocus(null);
+                return;
+            }
+
             var target = FindTarget();
             // hands full: only a skip can be used
             bool carrying = IsCarrying;
