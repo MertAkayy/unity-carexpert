@@ -319,14 +319,18 @@ You can also open `TestDriveScene` and press Play directly; leaving then loads t
 
 ## Wall painting
 
-Equip the **Paint Brush** (key **8**) and aim at a wall up close (2 m, like the sander).
+Equip the **Paint Roller** (key **8**) and aim at a wall up close (2 m, like the sander).
 
-- **Hold LMB on the wall and move the mouse**, the same way you use the sander on a car. The brush is
-  pressed onto the wall and everything under its flat, rectangular tip is painted at once, solid, with a
-  soft edge. Dragging it leaves a continuous straight-edged band of wet paint as wide as the brush, and
-  strokes side by side cover the wall. The wall takes one coat only: going over paint with the same
-  colour changes nothing (it never gets darker), and another colour simply replaces it.
-  Fresh paint is glossy and dries matt in about 30 seconds; the colour stays the same.
+- **Hold LMB on the wall and move the mouse**. The roller is pressed flat onto the wall and rolls along
+  it; everything under it is painted at once with thick, wet paint, so rolling leaves a continuous band
+  as wide as the roller. The paint has blobby, uneven edges, a raised rim and the roller's stippled
+  texture. Strokes side by side cover the wall. The wall takes one coat only: going over paint with the
+  same colour changes nothing (it never gets darker), and another colour simply replaces it.
+  Fresh paint is glossy and dries to a satin finish in about 30 seconds; the colour stays the same.
+- **Splashes:** putting the roller on the wall flings a few drops of paint off it, and rolling fast
+  throws more. They land on the wall around the roller as round splats.
+- **Drips:** when you lift the roller off, a few drips run down from the bottom edge of the stroke and
+  end in a small bead (upright walls only; tune on `PaintableWall`).
 - **C** opens the colour picker, laid out like Unity's editor Color Picker:
   - eyedropper
   - new and original colour bar (click the original half to go back to it)
@@ -337,11 +341,11 @@ Equip the **Paint Brush** (key **8**) and aim at a wall up close (2 m, like the 
   - swatches (**+** saves the current colour; right-click a saved swatch to remove it)
 
   Close it with **C**, **Esc** or **×**.
-- The **mouse wheel** changes the brush width (6–50 cm, 22 cm to start). The bristles on the brush model resize to match.
+- The **mouse wheel** changes the roller length (10–45 cm, 23 cm to start). The roller model resizes to match.
 
 The demo scene has a 14 m plaster wall, `Paintable Wall`, behind the sedans. Any other wall works too: add
 `PaintableWall` to it. Big vertical surfaces that aren't cars also get one automatically the first time the
-brush touches them. Paint is drawn as an overlay, so the wall's own material is never changed. Any mesh
+roller touches them. Paint is drawn as an overlay, so the wall's own material is never changed. Any mesh
 shape and collider works, including a whole room in one mesh: put `PaintableWall` on the object that has the
 Mesh Renderer and the collider. Each flat face you touch gets its own paint layer (up to 32 per object).
 
