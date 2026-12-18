@@ -106,19 +106,41 @@ namespace CarExpert.Painting
         // ------------------------------------------------------------------ find / create
 
         /// <summary>The paintable wall for a collider (added on first use), or null if it isn't a wall.</summary>
-        public static PaintableWall For(Collider c, Vector3 hitNormal)
+        public static PaintableWall For(Collider c, Vector3 hitPoint, Vector3 hitNormal)
         {
             if (c == null) return null;
             var wall = c.GetComponent<PaintableWall>();
-            bool upright = Mathf.Abs(hitNormal.y) <= 0.35f;
-            // walls found by themselves are only painted on their upright faces; put the component on a mesh
-            // yourself and all of it can be painted (ceiling too)
-            if (wall != null) return wall.IsReady && (upright || !wall._autoAdded) ? wall : null;
-            if (!upright || !LooksLikeWall(c)) return null;
+            // put the component on a mesh yourself and all of it can be painted (ceiling, shelves too)
+            if (wall != null && !wall._autoAdded) return wall.IsReady ? wall : null;
+            // walls found by themselves: only their upright faces, and only where the face is wall-sized, so a
+            // big mesh like a shelf unit (posts, board edges) isn't painted
+            if (Mathf.Abs(hitNormal.y) > 0.35f || !FlatAround(c, hitPoint, hitNormal)) return null;
+            if (wall != null) return wall.IsReady ? wall : null;
+            if (!LooksLikeWall(c)) return null;
             wall = c.gameObject.AddComponent<PaintableWall>();
             wall._autoAdded = true;
             return wall.IsReady ? wall : null;
         }
+
+        /// <summary>
+        /// The same flat face goes on for <see cref="FlatReach"/> metres both up or down and to a side of the point
+        /// (one way is enough, for corners and the floor line).
+        /// </summary>
+        private static bool FlatAround(Collider c, Vector3 point, Vector3 normal)
+        {
+            Vector3 up = Vector3.ProjectOnPlane(Vector3.up, normal).normalized;
+            Vector3 side = Vector3.Cross(normal, up);
+            bool OnFace(Vector3 dir)
+            {
+                Vector3 p = point + dir * FlatReach;
+                return c.Raycast(new Ray(p + normal * 0.1f, -normal), out var h, 0.2f)
+                       && Vector3.Dot(h.normal, normal) > 0.98f
+                       && Mathf.Abs(Vector3.Dot(h.point - point, normal)) < 0.02f;
+            }
+            return (OnFace(up) || OnFace(-up)) && (OnFace(side) || OnFace(-side));
+        }
+
+        private const float FlatReach = 0.3f;
 
         private static bool LooksLikeWall(Collider c)
         {

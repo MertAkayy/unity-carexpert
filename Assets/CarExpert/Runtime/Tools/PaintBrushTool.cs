@@ -135,7 +135,7 @@ namespace CarExpert.Tools
             }
 
             bool hasAim = PlayerAim.Raycast(aimCamera, transform.root, reach, _hits, out var hit);
-            var wall = hasAim ? PaintableWall.For(hit.collider, hit.normal) : null;
+            var wall = hasAim ? PaintableWall.For(hit.collider, hit.point, hit.normal) : null;
             _aimOnWall = wall != null;
             bool painting = locked && mouse != null && mouse.leftButton.isPressed && wall != null;
 
