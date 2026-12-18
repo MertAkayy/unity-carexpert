@@ -20,6 +20,7 @@ on the older scripts in `Assets/Scripts`.
 | C / Left Ctrl | Crouch (hold) |
 | E | Interact with the highlighted object; pick up / put down trash bags and boxes |
 | Left click (carrying) | Throw the trash bag or box you carry |
+| E on a garage prop | Move it: E / left click puts it down (green = fits), mouse wheel / R turn it, right click puts it back |
 | F | UV flashlight on / off |
 | 1 / 2 / 3 / 4 | Hands / Paint Gun / Washer / Orbital Sander |
 | 5 / 6 / 7 | Vinyl Wrap / Heat Gun / Window Tint (added to the player automatically) |
@@ -50,6 +51,7 @@ on the older scripts in `Assets/Scripts`.
 | `Tools/PlayerToolbelt`, `SprayTool`, `PaintSprayGun`, `CarWasher` | Number-key toolbelt and the spray tools. |
 | `Tools/OrbitalSander`, `Repair/RustRepairSpot`, `Resources/CarExpertRustRepair.shader` | Rust repair: sand → bare metal → paint. |
 | `Customization/CarFilms`, `Tools/VinylWrapTool`, `HeatGun`, `WindowTintTool`, `ExtraToolsBootstrap` | Vinyl wrap films (with air bubbles), heat gun, window tint. |
+| `Placement/GarageArea`, `PlaceableItem`, `PlayerPlacer` + `Resources/CarExpertPlacementGhost.shader` | Moving garage props inside the garage with a green / red fit preview. |
 | `Driving/*` | Test drive: `VehicleDriveController` (WheelCollider physics, automatic P/R/N/D), `VehicleDriveInput`, `SteeringWheelAnimator`, `DashboardGauges`, `DriverCamera`, `TestDriveHud`, `TestDriveSession` / `TestDriveLauncher` (garage ↔ test drive). |
 
 ## More cars (Polygon Street Racer presets)
@@ -99,6 +101,32 @@ it drops in and disappears. **Left click** throws it where you look: thrown into
 - Child meshes with *lid* in the name are listed as *Lids* on `TrashSkip`: they swing open while the player carries
   trash within 4 m, and close again. Models without colliders (like `dumpster-lids.fbx`) get a box collider.
 - Static is turned off, so the objects can move.
+
+## Moving garage props
+
+The furniture and other loose props in the garage can be moved around inside it.
+
+1. Select the garage building and use **Tools > CarExpert > Garage > Add Garage Area**. A cyan box sized to the building
+   appears: change its *Size* (and turn it) so it covers the inside of the garage. Moved props have to stay completely
+   inside it (several areas can be used for an odd-shaped garage).
+2. **Tools > CarExpert > Garage > Make Garage Props Movable...** lists the loose props inside the area (not cars, trash,
+   skips, doors or the building). Flat floor pieces, things poking out of the area and things hanging up high start
+   unticked. Click a name to select it, tick what the player may move and press *Make Movable*. This adds
+   `Placement/PlaceableItem`, gives each visible mesh a collider of the same shape (the asset packs' `_Convex`
+   colliders are one solid block around a whole shelf unit or workbench, so nothing could stand on its shelves) and
+   unticks Static (batched meshes can't move). Props marked earlier get the same colliders when Play starts.
+   Save the scene.
+3. In Play mode, aim at a prop and press **E**. It goes where you aim, standing on the floor or the surface you aim at
+   (aim at a wall and it stands against it), tinted **green** if it fits there and **red** if it touches something or
+   would leave the garage. **E** or left click puts it down (only when green), mouse wheel turns it 15°, **R** /
+   **Shift+R** 90°, right click or **Q** puts it back where it was. Everything standing on it moves with it: the articles on a shelf unit's shelves, the
+   tools on a workbench, a PC on a desk, trash bags and boxes too (and things standing on those).
+   If it doesn't fit right where you aim, it slides to the nearest free place close by (a little to a side, or further
+   away from you, so a big sofa doesn't land on you). When it's red, the line under the keys says what is in the way.
+
+If a prop that is already in the garage sticks out of the Garage Area, the area grows over it when Play starts (the
+Console says so), so it can always be put back where it was; make the area fit the garage to fix it for good.
+Baked lighting and shadows don't move with a prop. Trash bags and boxes keep their own pick up / throw rules.
 
 ## UV paint inspection
 
