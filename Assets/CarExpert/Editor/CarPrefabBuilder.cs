@@ -213,6 +213,7 @@ namespace CarExpert.Editor
                 instance.transform.SetParent(car.transform, false);
                 instance.transform.SetAsFirstSibling();
 
+                ApplyCarEdits(car, fileName);
                 SetupGarageCar(car, prefix, displayName);
 
                 Directory.CreateDirectory(DriveFolder);
@@ -258,6 +259,101 @@ namespace CarExpert.Editor
             used.Add(file);
             string display = n.Replace('_', ' ') + (letter.Length > 0 ? " " + letter : "");
             return (file, display);
+        }
+
+        // ------------------------------------------------------------------ per-car edits
+        // Hand edits made to the built prefabs (extra plates, antennas, badges, stickers, a spoiler...), redone on
+        // every build so they aren't lost. Applied before the garage setup, so hinges, colliders and paint see the
+        // edited car. Paths are relative to the car root, as in the built prefab.
+
+        /// <summary>Plain grey tyre material (replaces the race-vinyl colour some presets put on their tyres).</summary>
+        private const string TyreMaterialGuid = "628d5bf286530f54db65f014273a35c6";   // Mat.mat
+        private const string SedanBonnet01MeshGuid = "6453ff66886f44e4da00e6b64c740f29"; // SM_Veh_Sedan_01_Bonnet_01.fbx
+
+        private static readonly Dictionary<string, string[]> RemovedParts = new()
+        {
+            ["Exotic_01"] = new[] { "Attachments_Group/SM_Veh_Attach_Number_Plate_06 (1)", "Attachments_Group/SM_Veh_Attach_Number_Plate_06 (2)" },
+            ["Hatch_01"] = new[]
+            {
+                "Attachments_Group/SM_Veh_Attach_Number_Plate_01 (1)", "Attachments_Group/SM_Veh_Attach_Number_Plate_01 (2)",
+                "SM_Veh_Attach_Antenna_04", "SM_Veh_Attach_Badge_03", "SM_Veh_Attach_Light_Safety_01",
+            },
+            ["Muscle_01"] = new[] { "Attachment_Group/SM_Veh_Attach_Number_Plate_05 (1)", "Attachment_Group/SM_Veh_Attach_Number_Plate_05 (2)" },
+            ["Muscle_03"] = new[]
+            {
+                "Attachment_Group/SM_Veh_Attach_Number_Plate_08 (2)", "SM_Veh_Muscle_01_Front_Bumper_03",
+                "SM_Veh_Muscle_01_Spoiler_03", "SM_Veh_Muscle_01_Windscreen_Sticker_01",
+            },
+            ["Sedan_01"] = new[] { "Attachment_Group/SM_Veh_Attach_Number_Plate_01 (1)", "Attachment_Group/SM_Veh_Attach_Number_Plate_01 (2)" },
+            ["Sedan_04"] = new[] { "SM_Veh_Sedan_01_Bonnet_04/SM_Veh_Attach_Scifi_Part_01" },
+            ["Sports_01"] = new[] { "SM_Veh_Sports_01_Rear_Bumper_01/SM_Veh_Attach_Number_Plate_02 (2)" },
+            ["Sports_02"] = new[] { "SM_Veh_Sports_01_Boot_01/SM_Veh_Sports_01_Spoiler_02" },
+            ["Ute_01"] = new[] { "SM_Veh_Attach_Antenna_01", "SM_Veh_Attach_Antenna_04", "SM_Veh_Attach_Light_Safety_01" },
+            ["Ute_03"] = new[] { "SM_Veh_Attach_Antenna_04", "SM_Veh_Ute_01_Ligh_Covers_01_Front" },
+        };
+
+        /// <summary>Cars whose tyres get the plain tyre material: wheel name prefix.</summary>
+        private static readonly Dictionary<string, string> TyreMaterialWheels = new()
+        {
+            ["Sports_02"] = "SM_Veh_Attach_Wheel_01",
+            ["Ute_02"] = "SM_Veh_Attach_Wheel_25",
+        };
+
+        private static void ApplyCarEdits(GameObject car, string fileName)
+        {
+            var t = car.transform;
+            if (RemovedParts.TryGetValue(fileName, out var remove))
+                foreach (var path in remove)
+                {
+                    var part = t.Find(path);
+                    if (part != null) Object.DestroyImmediate(part.gameObject);
+                    else Debug.LogWarning($"[CarExpert] {fileName}: part to remove not found: {path}");
+                }
+
+            if (TyreMaterialWheels.TryGetValue(fileName, out var wheelPrefix))
+            {
+                var tyreMat = LoadByGuid<Material>(TyreMaterialGuid);
+                if (tyreMat == null) Debug.LogWarning($"[CarExpert] {fileName}: tyre material (Mat.mat, guid {TyreMaterialGuid}) not found; tyres left as they are.");
+                else
+                    foreach (Transform wheel in t)
+                        if (wheel.name.StartsWith(wheelPrefix))
+                            foreach (var r in wheel.GetComponentsInChildren<MeshRenderer>(true))
+                                if (r.name.Contains("Tyre")) r.sharedMaterial = tyreMat;
+            }
+
+            switch (fileName)
+            {
+                case "Sedan_04":
+                {
+                    // the plain Sedan 01 bonnet instead of the sci-fi one
+                    var bonnet = t.Find("SM_Veh_Sedan_01_Bonnet_04");
+                    var mesh = LoadByGuid<Mesh>(SedanBonnet01MeshGuid);
+                    if (bonnet != null && mesh != null && bonnet.TryGetComponent<MeshFilter>(out var mf)) mf.sharedMesh = mesh;
+                    else Debug.LogWarning("[CarExpert] Sedan_04: bonnet or SM_Veh_Sedan_01_Bonnet_01 mesh not found.");
+                    break;
+                }
+                case "Muscle_03":
+                    // headlights in place of the removed front bumper's light covers
+                    AddCylinder(t, "Cylinder", new Vector3(0.84f, 0.736f, 2.536f));
+                    AddCylinder(t, "Cylinder (1)", new Vector3(-0.84f, 0.736f, 2.536f));
+                    break;
+            }
+        }
+
+        private static void AddCylinder(Transform parent, string name, Vector3 localPosition)
+        {
+            var go = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            go.name = name;
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPosition;
+            go.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            go.transform.localScale = Vector3.one * 0.15f;
+        }
+
+        private static T LoadByGuid<T>(string guid) where T : Object
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            return string.IsNullOrEmpty(path) ? null : AssetDatabase.LoadAssetAtPath<T>(path);
         }
 
         // ------------------------------------------------------------------ garage car

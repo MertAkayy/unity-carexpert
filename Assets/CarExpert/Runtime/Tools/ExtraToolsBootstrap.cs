@@ -5,7 +5,7 @@ namespace CarExpert.Tools
 {
     /// <summary>
     /// Gives every player with a toolbelt the customisation tools at runtime (no scene changes needed):
-    /// Vinyl Wrap, Heat Gun, Window Tint and the wall Paint Brush, after the tools already in the scene.
+    /// Vinyl Wrap, Heat Gun, Window Tint and the wall Paint Roller, after the tools already in the scene.
     /// Their models are built from simple primitives.
     /// </summary>
     public static class ExtraToolsBootstrap
@@ -70,14 +70,21 @@ namespace CarExpert.Tools
 
         private static void CreateBrush(Transform cam)
         {
-            var root = Root("Paint Brush", cam, out var model);
-            // a wide wall brush (about as wide as the strokes it leaves)
-            Part(PrimitiveType.Cylinder, "Handle", model, new Vector3(0f, -0.09f, -0.03f), new Vector3(0.03f, 0.08f, 0.03f), new Vector3(-25f, 0f, 0f), Mat(new Color(0.55f, 0.36f, 0.2f)));
-            Part(PrimitiveType.Cube, "Ferrule", model, new Vector3(0f, 0.0f, 0.012f), new Vector3(0.17f, 0.045f, 0.03f), new Vector3(-25f, 0f, 0f), Mat(new Color(0.72f, 0.72f, 0.74f)));
-            var bristles = Part(PrimitiveType.Cube, "Bristles", model, new Vector3(0f, 0.045f, 0.033f), new Vector3(0.165f, 0.06f, 0.024f), new Vector3(-25f, 0f, 0f), Mat(Color.white));
+            var root = Root("Paint Roller", cam, out var model);
+            // roller sleeve lying across (model X), the wire frame at its right end, handle hanging down and back.
+            // The tool sizes the sleeve to the roller length and moves the frame to its end.
+            var sleeve = Part(PrimitiveType.Cylinder, "Sleeve", model, new Vector3(-0.08f, 0.05f, 0.1f), new Vector3(0.055f, 0.115f, 0.055f), new Vector3(0f, 0f, 90f), Mat(Color.white));
+            var frame = new GameObject("Frame");
+            frame.transform.SetParent(model.transform, false);
+            frame.transform.localPosition = new Vector3(0.035f, 0.05f, 0.1f);
+            var wire = Mat(new Color(0.85f, 0.85f, 0.87f));
+            Part(PrimitiveType.Cube, "Axle", frame, new Vector3(0.012f, 0f, 0f), new Vector3(0.026f, 0.006f, 0.006f), Vector3.zero, wire);
+            Part(PrimitiveType.Cylinder, "Wire", frame, new Vector3(0.025f, -0.055f, -0.012f), new Vector3(0.007f, 0.058f, 0.007f), new Vector3(-12f, 0f, 0f), wire);
+            Part(PrimitiveType.Cube, "Bend", frame, new Vector3(0.0125f, -0.112f, -0.024f), new Vector3(0.025f, 0.007f, 0.007f), Vector3.zero, wire);
+            Part(PrimitiveType.Cylinder, "Handle", frame, new Vector3(0f, -0.19f, -0.045f), new Vector3(0.03f, 0.075f, 0.03f), new Vector3(-15f, 0f, 0f), Mat(new Color(0.95f, 0.72f, 0.15f)));
             var tool = root.AddComponent<PaintBrushTool>();
-            tool.Setup("Paint Brush", model);
-            tool.SetBristles(bristles.GetComponent<Renderer>());
+            tool.Setup("Paint Roller", model);
+            tool.SetSleeve(sleeve.GetComponent<Renderer>());
         }
 
         private static GameObject Root(string name, Transform cam, out GameObject model)

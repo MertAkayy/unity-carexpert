@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using CarExpert.Painting;
 using CarExpert.Player;
 using UnityEngine;
@@ -6,11 +7,14 @@ using UnityEngine.InputSystem;
 namespace CarExpert.Tools
 {
     /// <summary>
-    /// Paint brush for walls, used like the sander: hold LMB on a wall up close and move the mouse. The brush is
-    /// pressed onto the wall and everything under it is painted at once, solid, so dragging it leaves a continuous
-    /// band of wet paint as wide as the brush. Strokes side by side cover the wall.
-    /// [C] opens the colour picker (Unity-style), mouse wheel changes the brush size.
-    /// Only works on walls (see <see cref="PaintableWall"/>), and only while the brush is in hand.
+    /// Paint roller for walls: hold LMB on a wall up close and move the mouse. The roller is pressed flat onto the
+    /// wall and rolls along it; everything under it is painted at once with thick, wet paint, so rolling it leaves a
+    /// continuous band as wide as the roller, with blobby edges and the roller's stipple texture.
+    /// Putting the roller on the wall (and rolling fast) splashes: drops fly off and land as round splats around it.
+    /// Lifting it off leaves a few drips running down from the bottom edge of the stroke.
+    /// [C] opens the colour picker (Unity-style), mouse wheel changes the roller size.
+    /// Only works on walls (see <see cref="PaintableWall"/>), and only while the roller is in hand.
+    /// (The class keeps its old name so existing references keep working.)
     /// </summary>
     public class PaintBrushTool : PlayerTool
     {
@@ -19,13 +23,21 @@ namespace CarExpert.Tools
         [SerializeField] private Key colorKey = Key.C;
         [SerializeField] private Color color = new(0.2f, 0.45f, 0.8f);
 
-        [Header("Brush")]
-        [Tooltip("Width of the flat brush (and of its strokes) in metres.")]
-        [SerializeField] private float width = 0.22f;
-        [SerializeField] private float minWidth = 0.06f;
-        [SerializeField] private float maxWidth = 0.5f;
-        [Tooltip("Renderer of the bristles, shown in the selected colour. Its tip is what touches the wall.")]
-        [SerializeField] private Renderer bristles;
+        [Header("Roller")]
+        [Tooltip("Length of the roller (and width of its strokes) in metres.")]
+        [SerializeField] private float width = 0.23f;
+        [SerializeField] private float minWidth = 0.1f;
+        [SerializeField] private float maxWidth = 0.45f;
+        [Tooltip("Renderer of the roller sleeve (a cylinder lying along the model's X axis), shown in the selected colour.")]
+        [SerializeField] private Renderer sleeve;
+
+        [Header("Splashes")]
+        [Tooltip("Drops thrown off when the roller is put on the wall (min / max).")]
+        [SerializeField] private Vector2Int dropsOnContact = new(3, 8);
+        [Tooltip("Rolling faster than this (m/s) throws drops too.")]
+        [SerializeField] private float splashSpeed = 0.9f;
+        [Tooltip("Drop radius in metres (min / max); they land as splats this big.")]
+        [SerializeField] private Vector2 dropRadius = new(0.008f, 0.022f);
 
         private readonly RaycastHit[] _hits = new RaycastHit[8];
         private readonly ColorPickerPanel _picker = new();
@@ -35,41 +47,48 @@ namespace CarExpert.Tools
         private int _stroke;
         private bool _hasLast;
         private bool _aimOnWall;
-        private Transform _model;
+        private Transform _model, _frame;
         private Vector3 _restPos;
         private Quaternion _restRot;
-        private float _contact;             // 0 = brush in hand, 1 = tip on the wall
+        private float _contact;             // 0 = roller in hand, 1 = on the wall
         private Vector3 _contactPoint, _contactNormal;
         private MaterialPropertyBlock _block;
-        private Vector3 _bristleScale, _ferruleScale;
-        private Transform _ferrule;
+        private Vector3 _sleeveScale;
+        private Quaternion _sleeveRot;
+        private float _spin;                // degrees the sleeve has turned
 
         public Color CurrentColor => color;
 
-        public void SetBristles(Renderer r)
+        public void SetSleeve(Renderer r)
         {
-            bristles = r;
+            sleeve = r;
             FindModel();
         }
 
         private void FindModel()
         {
-            if (bristles == null || bristles.transform.parent == null) return;
-            _model = bristles.transform.parent;
+            if (sleeve == null || sleeve.transform.parent == null) return;
+            _model = sleeve.transform.parent;
             _restPos = _model.localPosition;
             _restRot = _model.localRotation;
-            _bristleScale = bristles.transform.localScale;
-            _ferrule = _model.Find("Ferrule");
-            if (_ferrule != null) _ferruleScale = _ferrule.localScale;
+            _sleeveScale = sleeve.transform.localScale;
+            _sleeveRot = sleeve.transform.localRotation;
+            _frame = _model.Find("Frame");
         }
 
-        /// <summary>The bristles (and their metal band) are as wide as the strokes the brush leaves.</summary>
+        private float SleeveRadius => sleeve != null ? sleeve.transform.localScale.x * 0.5f : 0.03f;
+
+        /// <summary>The sleeve is as long as the strokes the roller leaves; the frame sits at its end.</summary>
         private void FitModelToWidth()
         {
-            if (bristles == null || _bristleScale.x <= 0f) return;
-            float k = width / _bristleScale.x;
-            bristles.transform.localScale = new Vector3(width, _bristleScale.y, _bristleScale.z);
-            if (_ferrule != null) _ferrule.localScale = new Vector3(_ferruleScale.x * k, _ferruleScale.y, _ferruleScale.z);
+            if (sleeve == null || _sleeveScale.x <= 0f) return;
+            sleeve.transform.localScale = new Vector3(_sleeveScale.x, width * 0.5f, _sleeveScale.z); // cylinder: 2 units long
+            sleeve.transform.localRotation = _sleeveRot * Quaternion.AngleAxis(_spin, Vector3.up);
+            if (_frame != null)
+            {
+                var fp = _frame.localPosition;
+                _frame.localPosition = new Vector3(sleeve.transform.localPosition.x + width * 0.5f, fp.y, fp.z);
+            }
         }
 
         protected override void Awake()
@@ -78,18 +97,19 @@ namespace CarExpert.Tools
             if (aimCamera == null) aimCamera = GetComponentInParent<Camera>();
             _player = GetComponentInParent<FirstPersonController>();
             _picker.Changed += c => color = c;
-            FindModel(); // tools built in code set the bristles after Awake (see SetBristles)
+            FindModel(); // tools built in code set the sleeve after Awake (see SetSleeve)
         }
 
         protected override void OnEquipChanged(bool equipped)
         {
             if (!equipped) ClosePicker();
-            _hasLast = false;
+            Lift();
         }
 
         private void Update()
         {
-            ShadeBristles();
+            ShadeSleeve();
+            RunDrops(Time.deltaTime);
             if (!IsEquipped) return;
             var kb = Keyboard.current;
             var mouse = Mouse.current;
@@ -104,7 +124,7 @@ namespace CarExpert.Tools
                 }
                 else if (_picker.IsOpen && kb.escapeKey.wasPressedThisFrame && !_picker.IsPicking) ClosePicker();
             }
-            if (_picker.IsOpen) { _hasLast = false; return; }
+            if (_picker.IsOpen) { Lift(); return; }
 
             bool locked = Cursor.lockState == CursorLockMode.Locked;
             if (mouse != null && locked)
@@ -119,18 +139,25 @@ namespace CarExpert.Tools
             _aimOnWall = wall != null;
             bool painting = locked && mouse != null && mouse.leftButton.isPressed && wall != null;
 
-            if (!painting) { _hasLast = false; return; }
+            if (!painting) { Lift(); return; }
 
             _contactPoint = hit.point;
             _contactNormal = hit.normal;
-            Paint(wall, hit.point, hit.normal);
+            Paint(wall, hit.collider, hit.point, hit.normal);
+        }
+
+        /// <summary>The roller comes off the wall: the stroke ends (and may leave drips).</summary>
+        private void Lift()
+        {
+            if (_hasLast && _lastWall != null) _lastWall.EndStroke(_stroke);
+            _hasLast = false;
         }
 
         /// <summary>
-        /// The brush tip is pressed onto the wall and dragged: one continuous stroke from the last tip position to
-        /// this one, pressed every few millimetres, so it's a solid band with no gaps however fast you move.
+        /// The roller is pressed onto the wall and rolled: one continuous stroke from the last position to this one,
+        /// pressed every couple of centimetres, so it's a solid band with no gaps however fast you move.
         /// </summary>
-        private void Paint(PaintableWall wall, Vector3 point, Vector3 normal)
+        private void Paint(PaintableWall wall, Collider wallCollider, Vector3 point, Vector3 normal)
         {
             // only joined up along one flat face: never through the air between two faces (corners, pillars)
             bool continues = _hasLast && _lastWall == wall && Vector3.Dot(_lastNormal, normal) > 0.98f
@@ -138,23 +165,153 @@ namespace CarExpert.Tools
                              && (point - _lastPoint).sqrMagnitude < 0.6f * 0.6f;
             if (!continues)
             {
-                // brush put on the wall: a new stroke
+                // roller put on the wall: a new stroke, and a splash
+                Lift();
                 _stroke = PaintableWall.BeginStroke();
                 wall.Stroke(_stroke, point, normal, width, color);
+                Splash(wall, wallCollider, point, normal, Random.Range(dropsOnContact.x, dropsOnContact.y + 1), 1f);
             }
             else
             {
                 Vector3 delta = point - _lastPoint;
                 float dist = delta.magnitude;
-                float spacing = Mathf.Max(0.004f, width * 0.1f);
+                float spacing = Mathf.Max(0.004f, width * 0.08f);
                 int steps = Mathf.Max(1, Mathf.CeilToInt(dist / spacing));
                 for (int i = 1; i <= steps; i++)
                     wall.Stroke(_stroke, Vector3.Lerp(_lastPoint, point, i / (float)steps), normal, width, color);
+
+                // the sleeve turns as it rolls (up/down the wall)
+                Vector3 up = WallUp(normal);
+                _spin += Vector3.Dot(delta, up) / Mathf.Max(0.005f, SleeveRadius) * Mathf.Rad2Deg;
+
+                // rolling fast flings paint off the sleeve
+                float speed = dist / Mathf.Max(1e-4f, Time.deltaTime);
+                if (speed > splashSpeed && Random.value < (speed - splashSpeed) * Time.deltaTime * 3f)
+                    Splash(wall, wallCollider, point, normal, Random.Range(1, 3), 0.7f);
             }
             _lastWall = wall;
             _lastPoint = point;
             _lastNormal = normal;
             _hasLast = true;
+        }
+
+        private static Vector3 WallUp(Vector3 normal)
+        {
+            var up = Vector3.ProjectOnPlane(Vector3.up, normal);
+            if (up.sqrMagnitude < 1e-4f) up = Vector3.ProjectOnPlane(Vector3.forward, normal);
+            return up.normalized;
+        }
+
+        // ------------------------------------------------------------------ splashes
+
+        private sealed class Drop
+        {
+            public Transform T;
+            public Vector3 Velocity;
+            public float Life, Radius;
+            public PaintableWall Wall;
+            public Collider WallCollider;
+            public Vector3 Normal, PlanePoint;
+            public Color Color;
+        }
+
+        private readonly List<Drop> _drops = new();
+        private readonly Stack<Transform> _dropPool = new();
+        private static Material _dropMaterial;
+        private MaterialPropertyBlock _dropBlock;
+
+        /// <summary>Drops of paint fly off the roller and land on the wall around it as round splats.</summary>
+        private void Splash(PaintableWall wall, Collider wallCollider, Vector3 point, Vector3 normal, int count, float strength)
+        {
+            Vector3 up = WallUp(normal), right = Vector3.Cross(normal, up).normalized;
+            for (int k = 0; k < count; k++)
+            {
+                // flung out sideways and up / down along the wall, a little away from it
+                float ang = Random.Range(0f, Mathf.PI * 2f);
+                Vector3 dir = right * Mathf.Cos(ang) + up * Mathf.Sin(ang) * 1.2f;
+                var d = new Drop
+                {
+                    Velocity = (dir.normalized * Random.Range(0.5f, 1.6f) + normal * Random.Range(0.2f, 0.6f)) * strength,
+                    Life = Random.Range(0.08f, 0.22f),
+                    Radius = Random.Range(dropRadius.x, dropRadius.y),
+                    Wall = wall, WallCollider = wallCollider, Normal = normal, PlanePoint = point, Color = color,
+                };
+                d.T = TakeDrop();
+                d.T.position = point + normal * (SleeveRadius * 2f) + right * Random.Range(-0.4f, 0.4f) * width;
+                d.T.localScale = Vector3.one * d.Radius * 1.4f;
+                _dropBlock ??= new MaterialPropertyBlock();
+                _dropBlock.SetColor("_BaseColor", color);
+                _dropBlock.SetColor("_Color", color);
+                d.T.GetComponent<Renderer>().SetPropertyBlock(_dropBlock);
+                _drops.Add(d);
+            }
+        }
+
+        private void RunDrops(float dt)
+        {
+            for (int k = _drops.Count - 1; k >= 0; k--)
+            {
+                var d = _drops[k];
+                d.Velocity += Physics.gravity * dt;
+                d.T.position += d.Velocity * dt;
+                // stretched along its flight, like a flying blob of paint
+                if (d.Velocity.sqrMagnitude > 1e-4f)
+                {
+                    d.T.rotation = Quaternion.LookRotation(d.Velocity);
+                    d.T.localScale = new Vector3(d.Radius * 1.3f, d.Radius * 1.3f, d.Radius * Mathf.Lerp(1.4f, 2.6f, Mathf.Clamp01(d.Velocity.magnitude / 3f)));
+                }
+                d.Life -= dt;
+                if (d.Life > 0f) continue;
+
+                // lands on the wall where it was flying over
+                if (d.Wall != null && d.WallCollider != null)
+                {
+                    Vector3 p = d.T.position - d.Normal * Vector3.Dot(d.T.position - d.PlanePoint, d.Normal);
+                    if (d.WallCollider.Raycast(new Ray(p + d.Normal * 0.05f, -d.Normal), out var hit, 0.1f))
+                        d.Wall.Splat(hit.point, hit.normal, d.Radius, d.Color);
+                }
+                GiveBackDrop(d.T);
+                _drops.RemoveAt(k);
+            }
+        }
+
+        private Transform TakeDrop()
+        {
+            while (_dropPool.Count > 0)
+            {
+                var t = _dropPool.Pop();
+                if (t == null) continue;
+                t.gameObject.SetActive(true);
+                return t;
+            }
+            var go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            go.name = "Paint Drop";
+            Destroy(go.GetComponent<Collider>());
+            var r = go.GetComponent<Renderer>();
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (_dropMaterial == null)
+            {
+                var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+                _dropMaterial = new Material(shader) { name = "Paint Drop (Runtime)" };
+                if (_dropMaterial.HasProperty("_Smoothness")) _dropMaterial.SetFloat("_Smoothness", 0.85f);
+            }
+            r.sharedMaterial = _dropMaterial;
+            return go.transform;
+        }
+
+        private void GiveBackDrop(Transform t)
+        {
+            if (t == null) return;
+            t.gameObject.SetActive(false);
+            _dropPool.Push(t);
+        }
+
+        private void OnDestroy()
+        {
+            foreach (var d in _drops) if (d.T != null) Destroy(d.T.gameObject);
+            foreach (var t in _dropPool) if (t != null) Destroy(t.gameObject);
+            _drops.Clear();
+            _dropPool.Clear();
         }
 
         // ------------------------------------------------------------------ picker
@@ -186,7 +343,11 @@ namespace CarExpert.Tools
             }
         }
 
-        private void OnDisable() => ClosePicker();
+        private void OnDisable()
+        {
+            ClosePicker();
+            Lift();
+        }
 
         private void OnGUI()
         {
@@ -198,16 +359,19 @@ namespace CarExpert.Tools
 
         // ------------------------------------------------------------------ visuals / HUD
 
-        private void ShadeBristles()
+        private void ShadeSleeve()
         {
-            if (bristles == null) return;
+            if (sleeve == null) return;
             _block ??= new MaterialPropertyBlock();
             _block.SetColor("_BaseColor", color);
             _block.SetColor("_Color", color);
-            bristles.SetPropertyBlock(_block);
+            sleeve.SetPropertyBlock(_block);
         }
 
-        /// <summary>While painting, the brush is pressed onto the wall: its bristle tip sits exactly where the paint goes.</summary>
+        /// <summary>
+        /// While painting, the roller is pressed flat onto the wall: the sleeve lies across the wall touching it where
+        /// the paint goes, the handle hangs down and comes back towards you.
+        /// </summary>
         private void LateUpdate()
         {
             if (_model == null) return;
@@ -219,14 +383,10 @@ namespace CarExpert.Tools
             Quaternion restRot = parent.rotation * _restRot;
             if (_contact <= 0f) { _model.SetPositionAndRotation(restPos, restRot); return; }
 
-            // bristle tip (model space): the far end of the bristles along their length
-            var bt = bristles.transform;
-            Vector3 tipLocal = bt.localPosition + bt.localRotation * new Vector3(0f, 0.5f * bt.localScale.y, 0f);
-            Vector3 tipDirLocal = bt.localRotation * Vector3.up;
-            // held like a real brush: bristles pressed into the wall, handle tilted down towards you
-            Vector3 into = (-_contactNormal + Vector3.up * 0.3f).normalized;
-            Quaternion rot = Quaternion.FromToRotation(restRot * tipDirLocal, into) * restRot;
-            Vector3 pos = _contactPoint + _contactNormal * 0.004f - rot * tipLocal;
+            // model axes: X along the sleeve, -Y down the handle, +Z into the wall
+            Quaternion rot = Quaternion.LookRotation(-_contactNormal, WallUp(_contactNormal)) * Quaternion.Euler(35f, 0f, 0f);
+            Vector3 sleeveCentre = sleeve.transform.localPosition;
+            Vector3 pos = _contactPoint + _contactNormal * (SleeveRadius + 0.002f) - rot * sleeveCentre;
             float k = Mathf.SmoothStep(0f, 1f, _contact);
             _model.SetPositionAndRotation(Vector3.Lerp(restPos, pos, k), Quaternion.Slerp(restRot, rot, k));
         }
@@ -238,7 +398,7 @@ namespace CarExpert.Tools
             GUI.DrawTexture(new Rect(area.x, area.y + 4f, 16f, 16f), Texture2D.whiteTexture);
             GUI.color = prev;
             GUI.Label(new Rect(area.x + 22f, area.y, area.width - 22f, area.height),
-                $"Brush #{ColorUtility.ToHtmlStringRGB(color)}   Size: {width * 100f:F0} cm   [{colorKey}] colour   [wheel] size   [LMB hold] brush on wall");
+                $"Roller #{ColorUtility.ToHtmlStringRGB(color)}   Size: {width * 100f:F0} cm   [{colorKey}] colour   [wheel] size   [LMB hold] roll on wall");
         }
 
         public override void DrawCenterHud(float cx, float cy)
