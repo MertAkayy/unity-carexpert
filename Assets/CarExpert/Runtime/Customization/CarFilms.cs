@@ -545,7 +545,8 @@ namespace CarExpert.Customization
                 }
             }
             bool atlas = baseMap != null && _bodyAtlasRx.IsMatch(baseMap.name);
-            block.SetVector(BodyAreaId, new Vector4(atlas ? 1f : 0f, bodyAreaStart, 0f, 0f));
+            bool masked = !atlas && CarSurface.HasPaintMask(r);
+            block.SetVector(BodyAreaId, new Vector4(atlas ? 1f : masked ? 2f : 0f, bodyAreaStart, 0f, 0f));
             block.SetTexture(LightMapId, lights != null ? lights : Texture2D.blackTexture);
             block.SetVector(LightMapStId, st);
         }

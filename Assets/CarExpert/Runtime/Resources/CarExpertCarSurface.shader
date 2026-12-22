@@ -41,7 +41,8 @@ Shader "CarExpert/CarSurface"
             float4 _SurfCabinMin;    // cabin box, volume uvw space
             float4 _SurfCabinMax;
             float4 _SurfLightMap_ST; // the material's emission map: non-black = a light (never painted)
-            float4 _SurfBodyArea;    // x = 1: atlas car, paint only on the body-colour area (uv.y >= y)
+            float4 _SurfBodyArea;    // x = 1: atlas car, paint only on the body-colour area (uv.y >= y);
+                                     // x = 2: paint only where the mesh's UV3.x is 1 (painted faces marked by the car builder)
             float  _SurfAllSides;    // 1 = bumpers, fenders...: no inside to hide, skip the outer-skin test
             float  _SurfWrapped;     // 1 = a vinyl film covers this part: no paint / bare metal (CarFilms)
 
@@ -56,7 +57,7 @@ Shader "CarExpert/CarSurface"
             TEXTURE3D(_SurfPaint); SAMPLER(sampler_SurfPaint);
             TEXTURE2D(_SurfLightMap); SAMPLER(sampler_SurfLightMap);
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 paintMask : TEXCOORD3; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -66,6 +67,7 @@ Shader "CarExpert/CarSurface"
                 float3 positionOS : TEXCOORD3;
                 float3 normalCar  : TEXCOORD4;
                 float2 uv         : TEXCOORD5;
+                float  paintMask  : TEXCOORD6;
             };
 
             Varyings vert (Attributes v)
@@ -78,6 +80,7 @@ Shader "CarExpert/CarSurface"
                 o.normalCar  = mul((float3x3)_SurfObjToCar, v.normalOS);
                 o.positionOS = v.positionOS.xyz;
                 o.uv         = v.uv * _SurfLightMap_ST.xy + _SurfLightMap_ST.zw;
+                o.paintMask  = v.paintMask.x;
                 return o;
             }
 
@@ -121,7 +124,9 @@ Shader "CarExpert/CarSurface"
                 // pillars, mirror caps, under the bonnet edge); interior, glass, lights and trim use other areas.
                 // Other cars: the outer-skin test above.
                 float paintVis = exterior;
-                if (_SurfBodyArea.x > 0.5)
+                if (_SurfBodyArea.x > 1.5)
+                    paintVis = step(0.5, i.paintMask);
+                else if (_SurfBodyArea.x > 0.5)
                 {
                     float vv = i.uv.y - floor(i.uv.y - 1e-4); // wrap tiling, keep v = 1 at the top
                     paintVis = step(_SurfBodyArea.y, vv);

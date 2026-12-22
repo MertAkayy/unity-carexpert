@@ -43,11 +43,12 @@ Shader "CarExpert/VinylWrap"
             float  _WrapBubbleCount;
             float  _WrapObjScale;
             float  _WrapAllSides;     // 1 = bumpers, fenders...: no inside to hide, skip the outer-skin test
-            float4 _WrapBodyArea;     // x = 1: atlas car, film only on the body-colour area (uv.y >= y)
+            float4 _WrapBodyArea;     // x = 1: atlas car, film only on the body-colour area (uv.y >= y);
+                                      // x = 2: only where the mesh's UV3.x is 1 (painted faces marked by the car builder)
             float4 _WrapLightMap_ST;  // the material's emission map: non-black = a light (never covered)
             TEXTURE2D(_WrapLightMap); SAMPLER(sampler_WrapLightMap);
 
-            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; };
+            struct Attributes { float4 positionOS : POSITION; float3 normalOS : NORMAL; float2 uv : TEXCOORD0; float2 paintMask : TEXCOORD3; };
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
@@ -57,6 +58,7 @@ Shader "CarExpert/VinylWrap"
                 float3 posCar     : TEXCOORD3;
                 float3 normalCar  : TEXCOORD4;
                 float2 uv         : TEXCOORD5;
+                float  paintMask  : TEXCOORD6;
             };
 
             Varyings vert (Attributes v)
@@ -69,6 +71,7 @@ Shader "CarExpert/VinylWrap"
                 o.posCar     = mul(_WrapObjToCar, float4(v.positionOS.xyz, 1)).xyz;
                 o.normalCar  = mul((float3x3)_WrapObjToCar, v.normalOS);
                 o.uv         = v.uv * _WrapLightMap_ST.xy + _WrapLightMap_ST.zw;
+                o.paintMask  = v.paintMask.x;
                 return o;
             }
 
@@ -105,7 +108,9 @@ Shader "CarExpert/VinylWrap"
                 }
                 // atlas cars: the body-colour area is the outside paintwork (door shuts, pillars, mirror tops
                 // included), everything else in the atlas is trim / interior / lights
-                if (_WrapBodyArea.x > 0.5)
+                if (_WrapBodyArea.x > 1.5)
+                    exterior = step(0.5, i.paintMask);
+                else if (_WrapBodyArea.x > 0.5)
                 {
                     float vv = i.uv.y - floor(i.uv.y - 1e-4); // wrap tiling, keep v = 1 at the top
                     exterior = step(_WrapBodyArea.y, vv);

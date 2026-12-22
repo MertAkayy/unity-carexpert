@@ -64,6 +64,8 @@ Every car preset in `Assets/PolygonStreetRacer/Cars` can become a CarExpert car 
    Muscle 03 is built twice: `CarExpert_Muscle_03` (no front bumper or spoiler, extra headlights) and
    `CarExpert_Muscle_03_01` (with the front bumper and spoiler). Extra cars like this are listed in `Variants` in
    `Editor/CarPrefabBuilder.cs`, with their edits in `RemovedParts`.
+   The body gets one collider with its exact shape instead of the preset's two solid blocks, so there is no need to
+   change the mesh colliders by hand after a build.
 2. **Tools > CarExpert > Cars > Add Car Test Bay To Scene** puts a *Car Test Bay* where the Scene view looks (blue box =
    car size, the line points to the front). Move it to a free spot and save the scene.
 3. Press Play. The bay shows one car at a time; **[** and **]** switch to the previous / next car. The label at the top
@@ -84,6 +86,28 @@ Each car gets:
   on the car in the Inspector. The colour replaces the top half of the car's texture (the pack's body-colour area) in
   a copy made for that car only; lights, trim and plates keep their colours, and no texture files are changed.
   The test drive car gets the same colour.
+
+### Poly Universal Pack cars
+
+**Tools > CarExpert > Cars > Build Poly Universal Cars** builds the polyperfect Poly Universal Pack city cars listed in
+`Cars` in `Editor/UniversalCarBuilder.cs` (Modern, Sport, Roadster Cabrio, Pickup; the pack's Taxi, Police, Cargo Van,
+Ambulance, Firetruck and School Bus build too if added there) as `Vehicles/Cars/CarExpert_Universal_<Car>.prefab`,
+with the same features as the Polygon cars. The pack's cars are put together differently, so the builder first:
+- splits the window glass and the lights out of the door, trunk and body meshes into child objects (`_Door_LF_Glass`,
+  `_Body_Glass`, `_Body_Lights`), so the windows go down and can be tinted, and paint stays off them;
+- renames the parts to the Polygon names (`_Body`, `_Door_LF`, `_Boot`, `_Wheel_fl`, `_SteeringW`...), working out the
+  side and front / rear from where each part is (some of the pack's names are wrong);
+- moves the pivots of the side doors (front edge), trunk (top front edge), pickup tailgate (bottom edge) and wheels
+  (middle). There is no opening hood: a lid at the front (the roadster's front trunk) stays shut, and so do sliding,
+  folding and rear doors (vans, ambulance, bus). Parts that stay shut are named `_Body_...`, so they still take paint,
+  dirt and wash;
+- marks the faces that show the body colour (in the mesh's UV3), so paint, sanding, rust and vinyl go exactly there,
+  like the body-colour area of the Polygon cars' texture. The body colour is the part of the pack's texture that changes
+  between its colour variants (`atlas-universal-albedo-a`, `-b`...), so black trim, chrome and the interior stay as they are.
+The custom body colour (**K** in the test bay, `CarBodyColor`) works too: it recolours every texel with the body
+colour in a copy of the car's texture (`Match Body Color`, with the UV of a body face the builder found).
+The changed meshes are saved in `Vehicles/Cars/Meshes/Universal_<Car>_Meshes.asset`; the pack is not changed.
+These cars have no hood and no dashboard dials; the roadster has no door windows.
 
 ## Cleaning up trash
 
