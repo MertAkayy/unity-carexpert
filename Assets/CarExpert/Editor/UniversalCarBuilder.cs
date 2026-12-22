@@ -18,7 +18,9 @@ namespace CarExpert.Editor
     ///    paint stays off them;
     ///  - parts get the names the garage looks for (_Body, _Door_LF..., _Bonnet_01, _Boot, _Wheel_fl..., _SteeringW).
     ///    Sides and front / rear come from where each part is, not from its name (the pack mixes up some names);
-    ///  - doors, hood and trunk get their pivot on the hinge edge, wheels in their middle;
+    ///  - side doors and the trunk / tailgate get their pivot on the hinge edge, wheels in their middle. There is no
+    ///    opening hood: a lid at the front (the roadster's front trunk) stays shut, and so do sliding, folding and rear
+    ///    doors. Parts that stay shut are named "_Body_..." so they still take paint, dirt and wash;
     ///  - the faces that show the body colour are marked in the mesh (UV3.x = 1), so paint, rust and vinyl go
     ///    exactly there and not on the black trim, like the body-colour area of the Polygon cars' texture.
     ///    The body colour is the part of the texture that changes between the pack's colour variants (-a, -b...).
@@ -30,7 +32,14 @@ namespace CarExpert.Editor
         public const string MeshFolder = CarPrefabBuilder.OutputFolder + "/Meshes";
 
         /// <summary>The pack's cars that are built (prefab names in <see cref="SourceFolder"/>).</summary>
-        private static readonly string[] Cars = { "Car_Modern" };
+        private static readonly string[] Cars =
+        {
+            "Car_Modern", "Car_Sport_Modern", "Car_Taxi_Modern", "Car_Police_Modern", "Car_Roadster_Cabrio_Modern",
+            "Car_Pickup_Modern", "Car_CargoVan_Modern", "Car_Ambulance_Modern", "Car_Firetruck_Modern", "Car_Bus_School_Modern",
+        };
+
+        /// <summary>Doors that don't swing on a front hinge (sliding, folding, rear doors): they stay shut.</summary>
+        private static readonly Regex FixedDoorRx = new("side|entrance|back", RegexOptions.IgnoreCase);
 
         private static readonly Regex LightsMaterialRx = new("night", RegexOptions.IgnoreCase);
         private static readonly Regex GlassMaterialRx = new("glass", RegexOptions.IgnoreCase);
@@ -88,7 +97,7 @@ namespace CarExpert.Editor
 
         public static GameObject Build(GameObject source)
         {
-            string type = Regex.Replace(source.name, @"^Car_", "");
+            string type = Regex.Replace(source.name, @"^Car_|_Modern$", ""); // "Car_Sport_Modern" -> "Sport"
             string fileName = "Universal_" + type;
             string displayName = "Universal " + type.Replace('_', ' ');
             string prefix = "SM_Veh_Universal" + Regex.Replace(type, "[^A-Za-z]", "") + "_01";
@@ -106,7 +115,7 @@ namespace CarExpert.Editor
                     if (mf.sharedMesh == null || !mf.TryGetComponent<MeshRenderer>(out var mr)) continue;
                     var part = Split(mf, mr);
                     part.Kind = KindOf(mf.name);
-                    if (part.Kind is Kind.Body or Kind.Door or Kind.Lid)
+                    if (part.Kind is not (Kind.Wheel or Kind.Steering))
                     {
                         part.Main = MarkPaint(part.Main, part.MainMats, out int painted, out int total);
                         Debug.Log($"[CarExpert] {source.name}/{mf.name}: {painted} of {total} faces take paint.");
@@ -147,7 +156,7 @@ namespace CarExpert.Editor
             string n = name.ToLowerInvariant();
             if (n.Contains("steering")) return Kind.Steering;
             if (n.Contains("wheel")) return Kind.Wheel;
-            if (n.Contains("door")) return Kind.Door;
+            if (n.Contains("door")) return FixedDoorRx.IsMatch(n.Replace("door", "")) ? Kind.Other : Kind.Door;
             if (n.Contains("trunk") || n.Contains("hood") || n.Contains("bonnet") || n.Contains("tailgate")) return Kind.Lid;
             if (n.EndsWith("base") || n.EndsWith("body")) return Kind.Body;
             return Kind.Other;
@@ -370,22 +379,28 @@ namespace CarExpert.Editor
                 string l = left ? "L" : "R";
                 if (side.Count == 1) side[0].Name = $"{prefix}_Door_{l}";
                 else
-                    for (int i = 0; i < side.Count; i++)
-                    {
-                        if (i < 2) side[i].Name = $"{prefix}_Door_{l}{(i == 0 ? "F" : "R")}";
-                        else Debug.LogWarning($"[CarExpert] {side[i].Name}: a third door on one side; it won't open.");
-                    }
-            }
-            foreach (var d in parts.Where(p => p.Kind == Kind.Door && !p.Name.StartsWith(prefix)))
-            {
-                Debug.LogWarning($"[CarExpert] {d.Name}: not a side door; it won't open.");
-                d.Kind = Kind.Other;
+                    for (int i = 0; i < Mathf.Min(2, side.Count); i++)
+                        side[i].Name = $"{prefix}_Door_{l}{(i == 0 ? "F" : "R")}";
             }
 
-            foreach (var lid in parts.Where(p => p.Kind == Kind.Lid))
-                lid.Name = lid.CarBounds.center.z > 0f ? $"{prefix}_Bonnet_01"
-                    : lid.Name.ToLowerInvariant().Contains("tailgate") ? $"{prefix}_Tailgate"
-                    : $"{prefix}_Boot";
+            // trunk or tailgate at the back (a tailgate stands upright); a lid at the front is a hood: it stays shut
+            foreach (var lid in parts.Where(p => p.Kind == Kind.Lid && p.CarBounds.center.z < 0f))
+                lid.Name = lid.Name.ToLowerInvariant().Contains("tailgate") || lid.CarBounds.size.y > 1.5f * lid.CarBounds.size.z
+                    ? $"{prefix}_Tailgate" : $"{prefix}_Boot";
+
+            // everything else (front lid, sliding / rear doors, a third door) stays shut, as part of the body
+            foreach (var p in parts.Where(p => !p.Name.StartsWith(prefix)))
+            {
+                p.Kind = Kind.Other;
+                string label = Regex.Replace(Regex.Replace(p.Name, @"^.*?modern[-_]", "", RegexOptions.IgnoreCase), @"[^A-Za-z0-9]+", "_");
+                p.Name = $"{prefix}_Body_{label}";
+            }
+            var dup = parts.GroupBy(p => p.Name).Where(g => g.Count() > 1);
+            foreach (var g in dup)
+            {
+                int i = 0;
+                foreach (var p in g) p.Name += $"_{++i}";
+            }
         }
 
         /// <summary>Hinge (or middle) of a part in car space, or null to keep its pivot.</summary>

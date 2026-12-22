@@ -90,18 +90,22 @@ Each car gets:
 ### Poly Universal Pack cars
 
 **Tools > CarExpert > Cars > Build Poly Universal Cars** builds the polyperfect Poly Universal Pack city cars listed in
-`Cars` in `Editor/UniversalCarBuilder.cs` (now only `Car_Modern`) as `Vehicles/Cars/CarExpert_Universal_<Car>.prefab`,
+`Cars` in `Editor/UniversalCarBuilder.cs` (all ten: Modern, Sport, Taxi, Police, Roadster Cabrio, Pickup, Cargo Van,
+Ambulance, Firetruck, School Bus) as `Vehicles/Cars/CarExpert_Universal_<Car>.prefab`,
 with the same features as the Polygon cars. The pack's cars are put together differently, so the builder first:
 - splits the window glass and the lights out of the door, trunk and body meshes into child objects (`_Door_LF_Glass`,
   `_Body_Glass`, `_Body_Lights`), so the windows go down and can be tinted, and paint stays off them;
 - renames the parts to the Polygon names (`_Body`, `_Door_LF`, `_Boot`, `_Wheel_fl`, `_SteeringW`...), working out the
   side and front / rear from where each part is (some of the pack's names are wrong);
-- moves the pivots of doors (front edge), trunk (top front edge) and wheels (middle);
+- moves the pivots of the side doors (front edge), trunk (top front edge), pickup tailgate (bottom edge) and wheels
+  (middle). There is no opening hood: a lid at the front (the roadster's front trunk) stays shut, and so do sliding,
+  folding and rear doors (vans, ambulance, bus). Parts that stay shut are named `_Body_...`, so they still take paint,
+  dirt and wash;
 - marks the faces that show the body colour (in the mesh's UV3), so paint, sanding, rust and vinyl go exactly there,
   like the body-colour area of the Polygon cars' texture. The body colour is the part of the pack's texture that changes
   between its colour variants (`atlas-universal-albedo-a`, `-b`...), so black trim, chrome and the interior stay as they are.
 The changed meshes are saved in `Vehicles/Cars/Meshes/Universal_<Car>_Meshes.asset`; the pack is not changed.
-These cars have no separate hood and no dashboard dials.
+These cars have no hood and no dashboard dials; the roadster has no door windows.
 
 ## Cleaning up trash
 
