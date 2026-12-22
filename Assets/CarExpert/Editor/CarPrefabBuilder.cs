@@ -227,39 +227,50 @@ namespace CarExpert.Editor
                 instance.transform.SetParent(car.transform, false);
                 instance.transform.SetAsFirstSibling();
 
-                ApplyCarEdits(car, fileName);
-                SetupGarageCar(car, prefix, displayName);
-
-                Directory.CreateDirectory(DriveFolder);
-                string path = $"{OutputFolder}/CarExpert_{fileName}.prefab";
-                string drivePath = $"{DriveFolder}/CarExpert_{fileName}_Drive.prefab";
-
-                // drivable copy first, so the garage car can point at it
-                var drive = Object.Instantiate(car);
-                drive.name = car.name + "_Drive";
-                GameObject drivePrefab;
-                try
-                {
-                    StripForDriving(drive);
-                    TestDriveSceneBuilder.MakeDrivable(drive);
-                    drivePrefab = PrefabUtility.SaveAsPrefabAsset(drive, drivePath);
-                }
-                finally
-                {
-                    Object.DestroyImmediate(drive);
-                }
-
-                car.GetComponent<CarModel>().DrivePrefab = drivePrefab;
-                var prefab = PrefabUtility.SaveAsPrefabAsset(car, path, out bool ok);
-                if (!ok) Debug.LogError($"[CarExpert] Failed to save {path}");
-                else Debug.Log($"[CarExpert] {displayName}: {path}", prefab);
-                return prefab;
+                return SaveCar(car, instance, prefix, fileName, displayName);
             }
             finally
             {
                 Object.DestroyImmediate(car);
                 if (instance != null) Object.DestroyImmediate(instance);
             }
+        }
+
+        /// <summary>
+        /// Turns a prepared car (at the origin, parts named <c>&lt;prefix&gt;_Door_LF</c>, <c>_Bonnet_01</c>, <c>_Boot</c>,
+        /// <c>_Wheel_fl</c>... as in the Polygon presets, <paramref name="body"/> = the body shell) into the garage
+        /// and drive prefabs. Returns the garage prefab. The caller destroys <paramref name="car"/>.
+        /// </summary>
+        public static GameObject SaveCar(GameObject car, GameObject body, string prefix, string fileName, string displayName)
+        {
+            ApplyCarEdits(car, fileName);
+            UseExactBodyCollider(body);
+            SetupGarageCar(car, prefix, displayName);
+
+            Directory.CreateDirectory(DriveFolder);
+            string path = $"{OutputFolder}/CarExpert_{fileName}.prefab";
+            string drivePath = $"{DriveFolder}/CarExpert_{fileName}_Drive.prefab";
+
+            // drivable copy first, so the garage car can point at it
+            var drive = Object.Instantiate(car);
+            drive.name = car.name + "_Drive";
+            GameObject drivePrefab;
+            try
+            {
+                StripForDriving(drive);
+                TestDriveSceneBuilder.MakeDrivable(drive);
+                drivePrefab = PrefabUtility.SaveAsPrefabAsset(drive, drivePath);
+            }
+            finally
+            {
+                Object.DestroyImmediate(drive);
+            }
+
+            car.GetComponent<CarModel>().DrivePrefab = drivePrefab;
+            var prefab = PrefabUtility.SaveAsPrefabAsset(car, path, out bool ok);
+            if (!ok) Debug.LogError($"[CarExpert] Failed to save {path}");
+            else Debug.Log($"[CarExpert] {displayName}: {path}", prefab);
+            return prefab;
         }
 
         /// <summary>"SM_Veh_Muscle_Preset_02" → ("Muscle_02", "Muscle 02"); duplicates get B, C...</summary>
@@ -360,6 +371,24 @@ namespace CarExpert.Editor
                     AddCylinder(t, "Cylinder (1)", new Vector3(-0.84f, 0.736f, 2.536f));
                     break;
             }
+        }
+
+        /// <summary>
+        /// The presets put two solid convex blocks (front and rear half) on the body, which fill the cabin, the engine
+        /// bay and the trunk. Every car gets one collider with the body's exact shape instead. Bumpers and tyres keep
+        /// theirs; the drive copy replaces all colliders with its own box.
+        /// </summary>
+        private static void UseExactBodyCollider(GameObject body)
+        {
+            if (!body.TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh == null)
+            {
+                Debug.LogWarning($"[CarExpert] {body.name}: no body mesh; colliders left as they are.");
+                return;
+            }
+            foreach (var c in body.GetComponents<Collider>()) Object.DestroyImmediate(c);
+            var exact = body.AddComponent<MeshCollider>();
+            exact.convex = false;
+            exact.sharedMesh = mf.sharedMesh;
         }
 
         private static void AddCylinder(Transform parent, string name, Vector3 localPosition)
