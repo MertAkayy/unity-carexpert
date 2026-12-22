@@ -23,6 +23,11 @@ namespace CarExpert.Vehicle
         [SerializeField] private string texturePattern = @"^PolygonStreetRacer_Texture_\d+_[A-Z]$";
         [Tooltip("Where the body-colour area starts in the texture (V, from the bottom). The pack's atlases: 0.5.")]
         [Range(0f, 1f)] [SerializeField] private float bodyAreaStart = 0.5f;
+        [Tooltip("Palette textures (Poly Universal Pack): on = every texel with the body colour, the colour at Body Uv, " +
+                 "is recoloured instead of the area above Body Area Start. Set by the car builder.")]
+        [SerializeField] private bool matchBodyColor;
+        [Tooltip("UV of a texel that shows the body colour (with Match Body Color).")]
+        [SerializeField] private Vector2 bodyUv;
         [Tooltip("Size limit of the recoloured copy (memory: 2048 ≈ 21 MB per colour).")]
         [SerializeField] private int maxTextureSize = 2048;
 
@@ -30,12 +35,15 @@ namespace CarExpert.Vehicle
         private static readonly int MainTexId = Shader.PropertyToID("_MainTex");
         private static readonly int BodyColorId = Shader.PropertyToID("_BodyColor");
         private static readonly int BodyStartId = Shader.PropertyToID("_BodyStart");
+        private static readonly int BodyMatchId = Shader.PropertyToID("_BodyMatch");
+        private static readonly int BodyUvId = Shader.PropertyToID("_BodyUv");
 
         private sealed class Copy { public RenderTexture Texture; public int Users; }
-        private static readonly Dictionary<(Texture, Color32, int, int), Copy> Copies = new();
+        // key: source, colour, body area start (x1000), size limit, body texel (0 = by area, else packed UV + 1)
+        private static readonly Dictionary<(Texture, Color32, int, int, int), Copy> Copies = new();
         private static Material _blit;
 
-        private readonly List<(Renderer renderer, (Texture, Color32, int, int) key)> _applied = new();
+        private readonly List<(Renderer renderer, (Texture, Color32, int, int, int) key)> _applied = new();
         private bool _dirty;
 
         public bool UseCustomColor
@@ -58,7 +66,8 @@ namespace CarExpert.Vehicle
             {
                 if (useCustomColor) return color;
                 var source = FindSourceTexture();
-                return source != null ? SampleColor(source, new Vector2(0.5f, (1f + bodyAreaStart) * 0.5f)) : color;
+                if (source == null) return color;
+                return SampleColor(source, matchBodyColor ? bodyUv : new Vector2(0.5f, (1f + bodyAreaStart) * 0.5f));
             }
         }
 
@@ -103,6 +112,8 @@ namespace CarExpert.Vehicle
             target.texturePattern = texturePattern;
             target.bodyAreaStart = bodyAreaStart;
             target.maxTextureSize = maxTextureSize;
+            target.matchBodyColor = matchBodyColor;
+            target.bodyUv = bodyUv;
             target.color = color;
             target.useCustomColor = useCustomColor;
             target.Apply();
@@ -148,7 +159,10 @@ namespace CarExpert.Vehicle
                 var source = mat.GetTexture(id);
                 if (source == null || !rx.IsMatch(source.name)) continue;
 
-                var key = (source, (Color32)color, Mathf.RoundToInt(bodyAreaStart * 1000f), maxTextureSize);
+                int texel = matchBodyColor
+                    ? 1 + Mathf.RoundToInt(Mathf.Repeat(bodyUv.x, 1f) * 4096f) * 4097 + Mathf.RoundToInt(Mathf.Repeat(bodyUv.y, 1f) * 4096f)
+                    : 0;
+                var key = (source, (Color32)color, Mathf.RoundToInt(bodyAreaStart * 1000f), maxTextureSize, texel);
                 var copy = Acquire(key);
                 if (copy == null) continue;
 
@@ -181,7 +195,7 @@ namespace CarExpert.Vehicle
 
         // ------------------------------------------------------------------ shared copies
 
-        private static RenderTexture Acquire((Texture source, Color32 color, int start, int max) key)
+        private RenderTexture Acquire((Texture source, Color32 color, int start, int max, int texel) key)
         {
             if (Copies.TryGetValue(key, out var existing) && existing.Texture != null)
             {
@@ -217,13 +231,15 @@ namespace CarExpert.Vehicle
 
             _blit.SetColor(BodyColorId, key.color);
             _blit.SetFloat(BodyStartId, key.start / 1000f);
+            _blit.SetFloat(BodyMatchId, key.texel != 0 ? 1f : 0f);
+            _blit.SetVector(BodyUvId, bodyUv);
             Graphics.Blit(key.source, rt, _blit);
 
             Copies[key] = new Copy { Texture = rt, Users = 1 };
             return rt;
         }
 
-        private static void Release((Texture, Color32, int, int) key)
+        private static void Release((Texture, Color32, int, int, int) key)
         {
             if (!Copies.TryGetValue(key, out var copy)) return;
             if (--copy.Users > 0) return;

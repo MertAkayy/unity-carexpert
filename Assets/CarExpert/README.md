@@ -90,8 +90,8 @@ Each car gets:
 ### Poly Universal Pack cars
 
 **Tools > CarExpert > Cars > Build Poly Universal Cars** builds the polyperfect Poly Universal Pack city cars listed in
-`Cars` in `Editor/UniversalCarBuilder.cs` (all ten: Modern, Sport, Taxi, Police, Roadster Cabrio, Pickup, Cargo Van,
-Ambulance, Firetruck, School Bus) as `Vehicles/Cars/CarExpert_Universal_<Car>.prefab`,
+`Cars` in `Editor/UniversalCarBuilder.cs` (Modern, Sport, Roadster Cabrio, Pickup; the pack's Taxi, Police, Cargo Van,
+Ambulance, Firetruck and School Bus build too if added there) as `Vehicles/Cars/CarExpert_Universal_<Car>.prefab`,
 with the same features as the Polygon cars. The pack's cars are put together differently, so the builder first:
 - splits the window glass and the lights out of the door, trunk and body meshes into child objects (`_Door_LF_Glass`,
   `_Body_Glass`, `_Body_Lights`), so the windows go down and can be tinted, and paint stays off them;
@@ -104,6 +104,8 @@ with the same features as the Polygon cars. The pack's cars are put together dif
 - marks the faces that show the body colour (in the mesh's UV3), so paint, sanding, rust and vinyl go exactly there,
   like the body-colour area of the Polygon cars' texture. The body colour is the part of the pack's texture that changes
   between its colour variants (`atlas-universal-albedo-a`, `-b`...), so black trim, chrome and the interior stay as they are.
+The custom body colour (**K** in the test bay, `CarBodyColor`) works too: it recolours every texel with the body
+colour in a copy of the car's texture (`Match Body Color`, with the UV of a body face the builder found).
 The changed meshes are saved in `Vehicles/Cars/Meshes/Universal_<Car>_Meshes.asset`; the pack is not changed.
 These cars have no hood and no dashboard dials; the roadster has no door windows.
 

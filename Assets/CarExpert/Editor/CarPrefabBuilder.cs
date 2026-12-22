@@ -241,11 +241,13 @@ namespace CarExpert.Editor
         /// <c>_Wheel_fl</c>... as in the Polygon presets, <paramref name="body"/> = the body shell) into the garage
         /// and drive prefabs. Returns the garage prefab. The caller destroys <paramref name="car"/>.
         /// </summary>
-        public static GameObject SaveCar(GameObject car, GameObject body, string prefix, string fileName, string displayName)
+        public static GameObject SaveCar(GameObject car, GameObject body, string prefix, string fileName, string displayName,
+            System.Action<GameObject> afterSetup = null)
         {
             ApplyCarEdits(car, fileName);
             UseExactBodyCollider(body);
             SetupGarageCar(car, prefix, displayName);
+            afterSetup?.Invoke(car);
 
             Directory.CreateDirectory(DriveFolder);
             string path = $"{OutputFolder}/CarExpert_{fileName}.prefab";

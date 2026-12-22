@@ -5,6 +5,7 @@ using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Rendering;
+using CarExpert.Vehicle;
 
 namespace CarExpert.Editor
 {
@@ -24,6 +25,7 @@ namespace CarExpert.Editor
     ///  - the faces that show the body colour are marked in the mesh (UV3.x = 1), so paint, rust and vinyl go
     ///    exactly there and not on the black trim, like the body-colour area of the Polygon cars' texture.
     ///    The body colour is the part of the texture that changes between the pack's colour variants (-a, -b...).
+    ///    The colour picker (<see cref="CarBodyColor"/>) recolours that colour in a copy of the texture for this car.
     /// The meshes are copies saved in <see cref="MeshFolder"/>; the pack itself is never changed.
     /// </summary>
     public static class UniversalCarBuilder
@@ -32,11 +34,8 @@ namespace CarExpert.Editor
         public const string MeshFolder = CarPrefabBuilder.OutputFolder + "/Meshes";
 
         /// <summary>The pack's cars that are built (prefab names in <see cref="SourceFolder"/>).</summary>
-        private static readonly string[] Cars =
-        {
-            "Car_Modern", "Car_Sport_Modern", "Car_Taxi_Modern", "Car_Police_Modern", "Car_Roadster_Cabrio_Modern",
-            "Car_Pickup_Modern", "Car_CargoVan_Modern", "Car_Ambulance_Modern", "Car_Firetruck_Modern", "Car_Bus_School_Modern",
-        };
+        // (Taxi, Police, Cargo Van, Ambulance, Firetruck and School Bus work too, but aren't wanted in the game.)
+        private static readonly string[] Cars = { "Car_Modern", "Car_Sport_Modern", "Car_Roadster_Cabrio_Modern", "Car_Pickup_Modern" };
 
         /// <summary>Doors that don't swing on a front hinge (sliding, folding, rear doors): they stay shut.</summary>
         private static readonly Regex FixedDoorRx = new("side|entrance|back", RegexOptions.IgnoreCase);
@@ -139,7 +138,7 @@ namespace CarExpert.Editor
                 body.T.SetAsFirstSibling();
 
                 SaveMeshes(fileName, parts);
-                return CarPrefabBuilder.SaveCar(car, body.T.gameObject, prefix, fileName, displayName);
+                return CarPrefabBuilder.SaveCar(car, body.T.gameObject, prefix, fileName, displayName, SetupBodyColor);
             }
             finally
             {
@@ -148,6 +147,7 @@ namespace CarExpert.Editor
                 foreach (var set in Variants.Values)
                     if (set != null) foreach (var t in set) Object.DestroyImmediate(t);
                 Variants.Clear();
+                _bodyTexture = null;
             }
         }
 
@@ -256,6 +256,29 @@ namespace CarExpert.Editor
         /// <summary>Colour variants of each base texture (by asset path), loaded from the image files; null = none.</summary>
         private static readonly Dictionary<string, Texture2D[]> Variants = new();
 
+        /// <summary>The texture and UV of one body-colour face, for the colour picker.</summary>
+        private static Texture _bodyTexture;
+        private static Vector2 _bodyUv;
+
+        /// <summary>
+        /// The colour picker recolours the texels with the body colour (the colour at the recorded UV) in a copy of
+        /// this car's texture.
+        /// </summary>
+        private static void SetupBodyColor(GameObject car)
+        {
+            var color = car.GetComponent<CarBodyColor>();
+            if (color == null || _bodyTexture == null)
+            {
+                Debug.LogWarning($"[CarExpert] {car.name}: no body colour found; the colour picker won't change it.");
+                return;
+            }
+            var so = new SerializedObject(color);
+            so.FindProperty("texturePattern").stringValue = "^" + Regex.Escape(_bodyTexture.name) + "$";
+            so.FindProperty("matchBodyColor").boolValue = true;
+            so.FindProperty("bodyUv").vector2Value = _bodyUv;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         /// <summary>
         /// Marks the faces that show the body colour: UV3.x = 1 there, 0 elsewhere. A vertex shared by a body-colour
         /// face and a trim face is doubled, so the mark doesn't bleed. Returns the mesh unchanged if nothing is found.
@@ -282,6 +305,12 @@ namespace CarExpert.Editor
                     var c = (uv[t[k]] + uv[t[k + 1]] + uv[t[k + 2]]) / 3f;
                     int f = variants != null && IsBodyColour(variants, c) ? 1 : 0;
                     painted += f;
+                    if (f == 1 && _bodyTexture == null)
+                    {
+                        var bodyMat = mats[s];
+                        _bodyTexture = bodyMat.HasProperty("_BaseMap") ? bodyMat.GetTexture("_BaseMap") : bodyMat.mainTexture;
+                        _bodyUv = c;
+                    }
                     for (int j = k; j < k + 3; j++)
                     {
                         int v = t[j];
