@@ -419,7 +419,8 @@ namespace CarExpert.Surface
             {
                 bool isRootTrim = paintRootTrim && r.transform == transform;
                 bool atlas = UsesBodyAtlas(r, bodyAtlas);
-                bool canPaint = atlas || isRootTrim
+                bool masked = !atlas && HasPaintMask(r);
+                bool canPaint = atlas || masked || isRootTrim
                                 || (paintable.IsMatch(r.name)
                                     && (notPaintable == null || !notPaintable.IsMatch(r.name))
                                     && !UsesMaterial(r, notPaintableMat));
@@ -430,7 +431,7 @@ namespace CarExpert.Surface
                 block.SetMatrix(ObjToVolId, localToUvw * _closedPose[r.transform]);
                 block.SetFloat(PaintableId, canPaint ? 1f : 0f);
                 SetLightMask(block, r);
-                block.SetVector(BodyAreaId, new Vector4(atlas ? 1f : 0f, bodyAreaStart, 0f, 0f));
+                block.SetVector(BodyAreaId, new Vector4(atlas ? 1f : masked ? 2f : 0f, bodyAreaStart, 0f, 0f));
                 block.SetFloat(AllSidesId, allSides != null && allSides.IsMatch(r.name) ? 1f : 0f);
                 block.SetColor(DirtColorId, dirtColor * new Color(1, 1, 1, 0) + new Color(0, 0, 0, dirtOpacity));
                 block.SetColor(FoamColorId, foamColor);
@@ -478,6 +479,17 @@ namespace CarExpert.Surface
             if (pattern == null || mat == null || !mat.HasProperty(BaseMapId)) return false;
             var tex = mat.GetTexture(BaseMapId);
             return tex != null && pattern.IsMatch(tex.name);
+        }
+
+        /// <summary>
+        /// Cars whose painted faces are marked in the mesh (UV3.x = 1; see UniversalCarBuilder): paint goes exactly
+        /// there, like the body-colour area of an atlas car, instead of by part name and the outer-skin test.
+        /// </summary>
+        public static bool HasPaintMask(Renderer r)
+        {
+            Mesh mesh = r is SkinnedMeshRenderer smr ? smr.sharedMesh
+                : r.TryGetComponent<MeshFilter>(out var mf) ? mf.sharedMesh : null;
+            return mesh != null && mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord3);
         }
 
         private static bool UsesMaterial(Renderer r, Regex pattern)
