@@ -125,7 +125,10 @@ Shader "CarExpert/CarSurface"
                 // Other cars: the outer-skin test above.
                 float paintVis = exterior;
                 if (_SurfBodyArea.x > 1.5)
+                {
                     paintVis = step(0.5, i.paintMask);
+                    exterior = max(exterior, paintVis); // the whole body-colour skin also takes dirt, foam and water
+                }
                 else if (_SurfBodyArea.x > 0.5)
                 {
                     float vv = i.uv.y - floor(i.uv.y - 1e-4); // wrap tiling, keep v = 1 at the top
