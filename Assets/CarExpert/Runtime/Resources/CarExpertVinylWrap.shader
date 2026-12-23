@@ -130,12 +130,11 @@ Shader "CarExpert/VinylWrap"
 
                 float3 n = normalize(i.normalWS);
 
-                // ---- air bubbles: low, irregular blisters in the film
-                // Each one is a little stretched and wobbly (no perfect circles), rises gently from a crisp crease
-                // where the film leaves the paint, and the bigger ones have fine wrinkles running out to the edge.
-                float bubbleLift = 0.0;   // 0..1 height of the film above the paint
-                float bubbleRim = 0.0;    // the crease ring
-                float3 rimDir = 0;        // outward direction at the rim (for the one-sided shadow)
+                // ---- air bubbles, like fresh film on a real car: flat, pale blisters with a crisp outline (lens and
+                // teardrop shapes, drawn out to a point at one end).
+                float bubbleLift = 0.0;   // 0..1: film lifted off the paint (pale, glossy)
+                float bubbleRim = 0.0;    // the crisp edge
+                float3 rimDir = 0;        // outward direction at the edge (bright on the lit side, dark on the other)
                 float3 nBase = n;
                 float3 tilt = 0;
                 int count = (int)_WrapBubbleCount;
@@ -145,40 +144,29 @@ Shader "CarExpert/VinylWrap"
                     float4 bub = _WrapBubbles[b];
                     if (bub.w <= 1e-5) continue;
                     float3 off = i.positionOS - bub.xyz;
-                    if (dot(off, off) > bub.w * bub.w * 6.0) continue;           // quick reject (max stretch + wobble)
+                    if (dot(off, off) > bub.w * bub.w * 12.0) continue;           // outside the longest lens
 
                     float seed = Hash(bub.xyz * 37.13);
                     float seed2 = Hash(bub.xyz * 71.7 + 3.1);
-                    // stretch along a random direction (the film was pulled that way)
                     float3 axis = normalize(float3(seed - 0.5, seed2 - 0.5, Hash(bub.xyz * 13.3) - 0.5) + 1e-4);
-                    float stretch = lerp(1.0, 0.55, seed2);                       // < 1 = longer along the axis
+                    float stretch = lerp(0.8, 0.4, seed2);                        // < 1 = longer along the axis
                     float3 offS = off + axis * dot(off, axis) * (stretch - 1.0);
                     float len = length(offS);
                     float3 dir = off / max(length(off), 1e-6);
-                    // wobbly outline
-                    float wob = 1.0 + (Noise(dir * 2.3 + seed * 19.0) - 0.5) * 0.45 + (Noise(dir * 5.1 + seed2 * 11.0) - 0.5) * 0.18;
-                    float d = len / (bub.w * wob);
+                    float tear = 1.0 + 0.35 * dot(dir, axis) * (seed > 0.5 ? 1.0 : -1.0); // fat end / pointed end
+                    float wob = 1.0 + (Noise(dir * 1.7 + seed * 19.0) - 0.5) * 0.22;
+                    float d = len / (bub.w * wob * tear);
                     if (d >= 1.0) continue;
 
-                    // height profile (flat-ish top, soft rise) and its slope
-                    float q = 1.0 - d * d;
-                    float height = q * q * lerp(0.7, 1.0, seed);
-                    float slope = 4.0 * d * q;
+                    float plateau = 1.0 - smoothstep(0.86, 1.0, d);              // flat top, steep sides
+                    float edge = smoothstep(0.84, 0.94, d) * (1.0 - smoothstep(0.96, 1.0, d));
                     float3 dirWS = TransformObjectToWorldDir(dir);
                     float3 tangential = normalize(dirWS - nBase * dot(dirWS, nBase) + 1e-5);
-                    tilt += tangential * slope * 0.45; // strong bend: the reflection visibly warps over the dome
-
-                    // fine radial wrinkles towards the edge of the larger bubbles
-                    float3 side = cross(nBase, tangential);
-                    float ang = atan2(dot(dir, cross(axis, float3(0.577, 0.577, 0.577))), dot(dir, axis));
-                    float wrinkle = sin(ang * (7.0 + floor(seed * 5.0)) + seed2 * 6.28);
-                    float wrinkleZone = smoothstep(0.35, 0.8, d) * (1.0 - smoothstep(0.88, 1.0, d)) * saturate(bub.w * 40.0 - 0.4);
-                    tilt += side * wrinkle * wrinkleZone * 0.22;
-
-                    float rim = smoothstep(0.78, 0.93, d) * (1.0 - smoothstep(0.93, 1.0, d));
-                    if (height > bubbleLift) bubbleLift = height;
-                    if (rim > bubbleRim) { bubbleRim = rim; rimDir = tangential; }
+                    tilt += tangential * (smoothstep(0.75, 0.97, d) * (1.0 - smoothstep(0.97, 1.0, d)) * 0.9 + d * 0.05);
+                    if (plateau > bubbleLift) bubbleLift = plateau;
+                    if (edge > bubbleRim) { bubbleRim = edge; rimDir = tangential; }
                 }
+
                 n = normalize(nBase + tilt);
 
                 // ---- finish
@@ -225,9 +213,9 @@ Shader "CarExpert/VinylWrap"
                 }
 
                 // film stretched over trapped air is glossier and a touch milky, whatever the finish
-                float airy = saturate(bubbleLift * 1.6);
-                smooth = lerp(smooth, max(smooth, 0.9), airy);
-                albedo = lerp(albedo, albedo * 0.75 + 0.16, airy * 0.85);    // milky, lighter than the flat film
+                float airy = saturate(bubbleLift);
+                smooth = lerp(smooth, max(smooth, 0.95), airy);
+                albedo = lerp(albedo, albedo * 0.6 + 0.3, airy * 0.6);       // pale: light scatters in the trapped air
 
                 // ---- lighting: diffuse + highlight + environment reflection
                 Light light = GetMainLight();
@@ -247,9 +235,9 @@ Shader "CarExpert/VinylWrap"
                 float3 col = diffuse + specular + reflection;
                 // crease ring: a thin shadow on the side away from the light, a faint bright line on the lit side
                 float facingLight = dot(rimDir, light.direction);
-                col *= 1.0 - bubbleRim * lerp(0.35, 0.7, saturate(-facingLight * 1.5 + 0.35)); // dark crease all round
-                col += bubbleRim * saturate(facingLight) * 0.3 * light.color;
-                col += bubbleLift * 0.07 * (light.color * 0.5 + SampleSH(nBase));                // soft sheen on the dome, any light
+                col *= 1.0 - bubbleRim * lerp(0.25, 0.65, saturate(-facingLight * 1.5 + 0.35)); // thin dark outline
+                col += bubbleRim * (saturate(facingLight) * 0.6 + 0.15) * light.color;           // crisp bright edge
+                col += bubbleLift * 0.06 * (light.color * 0.5 + SampleSH(nBase));                // pale sheen, any light
                 col += lip * 0.25 * (light.color * 0.6 + 0.2);          // bright lifted edge while laying / peeling
 
                 float a = on * exterior;
