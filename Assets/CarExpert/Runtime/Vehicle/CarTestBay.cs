@@ -2,6 +2,7 @@ using CarExpert.Customization;
 using CarExpert.Driving;
 using CarExpert.Painting;
 using CarExpert.Player;
+using CarExpert.Surface;
 using CarExpert.Tools;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -134,7 +135,7 @@ namespace CarExpert.Vehicle
             _current = Instantiate(prefab, transform.position, transform.rotation); // a scene root, like any other car
             _current.name = prefab.name;
             // cars placed in the scene get this when the scene loads; a car spawned later needs it now (doors shut)
-            if (_current.GetComponentInChildren<VehicleWindow>(true) != null && _current.GetComponent<CarFilms>() == null)
+            if ((_current.GetComponent<CarSurface>() != null || _current.GetComponentInChildren<VehicleWindow>(true) != null) && _current.GetComponent<CarFilms>() == null)
                 _current.AddComponent<CarFilms>();
         }
 

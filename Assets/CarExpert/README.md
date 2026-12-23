@@ -329,8 +329,10 @@ and **Window Tint (7)**.
   early and it comes off. **Hold RMB** to peel a finished film; the paint underneath is exactly as it was.
   Wrapped panels can't be painted or sanded (peel first), but they still get dirty, foamed and washed. A rusty panel
   must be repaired before wrapping.
-- **Air bubbles:** fresh film traps 14-24 bubbles that bend the reflections. **Heat Gun (6):** hold LMB over them and
-  they shrink away (mouse wheel = size of the hot spot, orange ring preview). It also dries a wet car.
+- **Air bubbles:** fresh film traps 14-24 milky, dark-rimmed bubbles that bend the reflections. They only form where
+  the film shows and the player can reach them from outside the car (no door shuts, cabin or underside). **Heat Gun (6):**
+  hold LMB over them and they shrink away (mouse wheel = size of the hot spot, orange ring preview); every bubble still
+  left on the car you aim at gets a small orange mark. It also dries a wet car.
 - **Window Tint (7):** **R / Shift+R** picks the darkness (70 / 50 / 35 / 20 / 5% light). Aim at any window, windscreen
   included, and **hold LMB** to tint it; **hold RMB** to peel. Tinted door glass keeps its tint when the window is lowered.
 - **Test drive:** the sedan you take for a test drive (T) carries its wraps, bubbles and tint, so you see the tint from

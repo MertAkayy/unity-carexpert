@@ -101,8 +101,8 @@ namespace CarExpert.Customization
 
         [Header("Bubbles")]
         [SerializeField] private Vector2Int bubbleCount = new(14, 24);
-        [Tooltip("Bubble radius range in metres.")]
-        [SerializeField] private Vector2 bubbleRadius = new(0.012f, 0.032f);
+        [Tooltip("Bubble radius range in metres (big enough to spot).")]
+        [SerializeField] private Vector2 bubbleRadius = new(0.018f, 0.04f);
 
         private class Wrap
         {
@@ -379,6 +379,18 @@ namespace CarExpert.Customization
             return n;
         }
 
+        /// <summary>World positions of the bubbles still left on every wrapped panel of this car.</summary>
+        public void RemainingBubbles(List<Vector3> into)
+        {
+            into.Clear();
+            foreach (var w in _wraps.Values)
+            {
+                if (!w.complete || w.renderer == null) continue;
+                for (int i = 0; i < w.bubbleCount; i++)
+                    if (w.remaining[i] > 0.04f) into.Add(w.renderer.transform.TransformPoint(w.bubbles[i]));
+            }
+        }
+
         public int BubblesTotal(Renderer r) => r != null && _wraps.TryGetValue(r, out var w) ? w.bubbleCount : 0;
 
         // ------------------------------------------------------------------ wrap
@@ -462,16 +474,35 @@ namespace CarExpert.Customization
         private void GenerateBubbles(Wrap w)
         {
             w.bubbleCount = 0;
+            int target = Mathf.Min(Random.Range(bubbleCount.x, bubbleCount.y + 1), MaxBubbles);
+            if (SampleSurface(w.renderer, out var sample))
+            {
+                var rules = new MaterialPropertyBlock();
+                SetAtlasMask(rules, w.renderer);
+                // Pick spots on the panel's own triangles where the film shows (same rules as the shader) and that
+                // the player can see: nothing of the car in front of them. Door shuts, faces tucked under another
+                // panel and the inside of the skin get no bubbles, so the heat gun can always clear every one.
+                for (int attempt = 0; attempt < target * 40 && w.bubbleCount < target; attempt++)
+                {
+                    if (!sample.Pick(out var p, out var n, out var uv, out float mask)) break;
+                    if (!FilmShows(w.renderer, rules, sample, p, n, uv, mask)) continue;
+                    Vector3 wp = w.renderer.transform.TransformPoint(p);
+                    Vector3 wn = w.renderer.transform.TransformDirection(n).normalized;
+                    if (!Visible(w.renderer, wp, wn)) continue;
+                    AddBubble(w, wp);
+                }
+                return;
+            }
+
+            // mesh not readable: aim at the panel from outside, as before
             var col = w.renderer.GetComponent<Collider>();
             if (col != null && !col.enabled) col = null;
             if (_shells == null) BuildShells();
             int shell = _shells.FindIndex(s => s.renderer == w.renderer);
             if (col == null && shell < 0) return;
-            int target = Random.Range(bubbleCount.x, bubbleCount.y + 1);
             Bounds b = w.renderer.bounds;
             Vector3 center = transform.TransformPoint(_carBounds.center);
-            float scale = Mathf.Max(1e-4f, w.renderer.transform.lossyScale.x);
-            for (int attempt = 0; attempt < target * 6 && w.bubbleCount < Mathf.Min(target, MaxBubbles); attempt++)
+            for (int attempt = 0; attempt < target * 6 && w.bubbleCount < target; attempt++)
             {
                 var p = new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Random.Range(b.min.z, b.max.z));
                 Vector3 outward = (p - center).normalized;
@@ -488,11 +519,140 @@ namespace CarExpert.Customization
                     hitPoint = probe.GetPoint(dist);
                 }
                 if (Vector3.Dot(hitNormal, outward) < 0.25f) continue;
-                w.bubbles[w.bubbleCount] = (Vector4)w.renderer.transform.InverseTransformPoint(hitPoint);
-                w.bubbles[w.bubbleCount].w = Random.Range(bubbleRadius.x, bubbleRadius.y) / scale;
-                w.remaining[w.bubbleCount] = 1f;
-                w.bubbleCount++;
+                if (!Visible(w.renderer, hitPoint, hitNormal.normalized)) continue;
+                AddBubble(w, hitPoint);
             }
+        }
+
+        private void AddBubble(Wrap w, Vector3 worldPoint)
+        {
+            float scale = Mathf.Max(1e-4f, w.renderer.transform.lossyScale.x);
+            w.bubbles[w.bubbleCount] = (Vector4)w.renderer.transform.InverseTransformPoint(worldPoint);
+            w.bubbles[w.bubbleCount].w = Random.Range(bubbleRadius.x, bubbleRadius.y) / scale;
+            w.remaining[w.bubbleCount] = 1f;
+            w.bubbleCount++;
+        }
+
+        /// <summary>Triangles of a panel's mesh, picked in proportion to their area.</summary>
+        private class SurfaceSample
+        {
+            public Vector3[] verts, normals;
+            public Vector2[] uv, mask;
+            public int[] tris;
+            public float[] cumulative;
+
+            public bool Pick(out Vector3 p, out Vector3 n, out Vector2 uvOut, out float maskOut)
+            {
+                p = n = default; uvOut = default; maskOut = 0f;
+                int count = cumulative.Length;
+                if (count == 0 || cumulative[count - 1] <= 0f) return false;
+                float x = Random.value * cumulative[count - 1];
+                int lo = 0, hi = count - 1;
+                while (lo < hi) { int mid = (lo + hi) / 2; if (cumulative[mid] < x) lo = mid + 1; else hi = mid; }
+                int a = tris[lo * 3], b = tris[lo * 3 + 1], c = tris[lo * 3 + 2];
+                float r1 = Mathf.Sqrt(Random.value), r2 = Random.value;
+                float wa = 1f - r1, wb = r1 * (1f - r2), wc = r1 * r2;
+                p = verts[a] * wa + verts[b] * wb + verts[c] * wc;
+                Vector3 face = Vector3.Cross(verts[b] - verts[a], verts[c] - verts[a]);
+                n = normals != null ? normals[a] * wa + normals[b] * wb + normals[c] * wc : face;
+                if (Vector3.Dot(n, face) < 0f) n = face; // smoothed normal flipped against the face: trust the face
+                n = n.normalized;
+                if (uv != null) uvOut = uv[a] * wa + uv[b] * wb + uv[c] * wc;
+                if (mask != null) maskOut = mask[a].x * wa + mask[b].x * wb + mask[c].x * wc;
+                return true;
+            }
+        }
+
+        private readonly Dictionary<Mesh, SurfaceSample> _samples = new();
+
+        private bool SampleSurface(Renderer r, out SurfaceSample sample)
+        {
+            sample = null;
+            if (!r.TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh == null || !mf.sharedMesh.isReadable) return false;
+            var mesh = mf.sharedMesh;
+            if (_samples.TryGetValue(mesh, out sample)) return true;
+            var verts = mesh.vertices;
+            var tris = mesh.triangles;
+            if (tris.Length < 3) return false;
+            var normals = mesh.normals;
+            var uv = mesh.uv;
+            var mask = new List<Vector2>();
+            if (mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord3)) mesh.GetUVs(3, mask);
+            var cumulative = new float[tris.Length / 3];
+            float sum = 0f;
+            for (int t = 0; t < cumulative.Length; t++)
+            {
+                Vector3 a = verts[tris[t * 3]];
+                sum += Vector3.Cross(verts[tris[t * 3 + 1]] - a, verts[tris[t * 3 + 2]] - a).magnitude;
+                cumulative[t] = sum;
+            }
+            sample = new SurfaceSample
+            {
+                verts = verts, tris = tris, cumulative = cumulative,
+                normals = normals != null && normals.Length == verts.Length ? normals : null,
+                uv = uv != null && uv.Length == verts.Length ? uv : null,
+                mask = mask.Count == verts.Length ? mask.ToArray() : null,
+            };
+            _samples[mesh] = sample;
+            return true;
+        }
+
+        /// <summary>CPU copy of the wrap shader's "exterior skin" test (no light map): would the film show here?</summary>
+        private bool FilmShows(Renderer r, MaterialPropertyBlock block, SurfaceSample sample, Vector3 pObj, Vector3 nObj, Vector2 uv, float mask)
+        {
+            Vector4 area = block.GetVector(BodyAreaId);
+            if (area.x > 1.5f) return sample.mask != null && mask >= 0.5f;
+            if (area.x > 0.5f)
+            {
+                Vector4 st = block.GetVector(LightMapStId);
+                float v = uv.y * st.y + st.w;
+                v -= Mathf.Floor(v - 1e-4f);
+                return v >= area.y;
+            }
+            if (_allSidesRx.IsMatch(r.name)) return true;
+            var m = ClosedPose(r.transform);
+            Vector3 uvw = ToUvw(m.MultiplyPoint3x4(pObj));
+            Vector3 nCar = m.MultiplyVector(nObj).normalized;
+            var size = _carBounds.size;
+            Vector3 fromCenter = new((uvw.x - 0.5f) * 4f / size.x, (uvw.y - 0.5f) * 4f / size.y, (uvw.z - 0.5f) * 4f / size.z);
+            float exterior = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(-0.05f, 0.2f, Vector3.Dot(nCar, fromCenter.normalized)));
+            if (_hasCabin && !_cabinExemptRx.IsMatch(r.name)
+                && uvw.x > _cabinMin.x && uvw.y > _cabinMin.y && uvw.z > _cabinMin.z
+                && uvw.x < _cabinMax.x && uvw.y < _cabinMax.y && uvw.z < _cabinMax.z)
+            {
+                float side = uvw.x < 0.5f ? -1f : 1f;
+                exterior *= Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.3f, 0.5f, nCar.x * side));
+            }
+            return exterior > 0.6f;
+        }
+
+        private static readonly RaycastHit[] ViewHits = new RaycastHit[32];
+        private const float ViewDistance = 0.8f;
+
+        /// <summary>
+        /// Can the player reach this spot with the heat gun? Looking straight at it from 80 cm out, the eye must be
+        /// outside the car and above the floor, and nothing of this car (another panel, glass, the panel's own skin)
+        /// may be in the way. So door shuts, the cabin seen through a window and the underside get no bubbles.
+        /// </summary>
+        private bool Visible(Renderer panel, Vector3 point, Vector3 normal)
+        {
+            const float tolerance = 0.01f;
+            Vector3 eye = point + normal * ViewDistance;
+            Vector3 eyeCar = transform.InverseTransformPoint(eye);
+            if (_carBounds.Contains(eyeCar)) return false;                       // inside the car (cabin, door gap...)
+            if (eyeCar.y < _carBounds.min.y + 0.08f + 0.05f) return false;        // under the car: below the floor (bounds pad 8 cm)
+            var ray = new Ray(eye, -normal);
+            float limit = ViewDistance - tolerance;
+            int n = Physics.RaycastNonAlloc(ray, ViewHits, limit, ~0, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = ViewHits[i].collider;
+                if (!c.transform.IsChildOf(transform)) continue;                  // the player, the garage...
+                if (c is MeshCollider mc && mc.convex && c.gameObject == panel.gameObject) continue; // its own hull
+                return false;
+            }
+            if (RaycastShell(ray, limit, out _, out _, out _)) return false;
+            return true;
         }
 
         private void RemoveWrap(Wrap w)
@@ -758,6 +918,8 @@ namespace CarExpert.Customization
                 var root = CarRoot(w.transform);
                 if (root != null && root.GetComponent<CarFilms>() == null) root.gameObject.AddComponent<CarFilms>();
             }
+            foreach (var s in FindObjectsByType<CarSurface>(FindObjectsSortMode.None)) // cars with no door glass (roadster)
+                if (s.GetComponent<CarFilms>() == null) s.gameObject.AddComponent<CarFilms>();
         }
     }
 }

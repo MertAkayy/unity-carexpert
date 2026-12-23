@@ -166,7 +166,7 @@ Shader "CarExpert/VinylWrap"
                     float slope = 4.0 * d * q;
                     float3 dirWS = TransformObjectToWorldDir(dir);
                     float3 tangential = normalize(dirWS - nBase * dot(dirWS, nBase) + 1e-5);
-                    tilt += tangential * slope * 0.28;
+                    tilt += tangential * slope * 0.45; // strong bend: the reflection visibly warps over the dome
 
                     // fine radial wrinkles towards the edge of the larger bubbles
                     float3 side = cross(nBase, tangential);
@@ -227,7 +227,7 @@ Shader "CarExpert/VinylWrap"
                 // film stretched over trapped air is glossier and a touch milky, whatever the finish
                 float airy = saturate(bubbleLift * 1.6);
                 smooth = lerp(smooth, max(smooth, 0.9), airy);
-                albedo = lerp(albedo, albedo * 0.88 + 0.06, airy * 0.6);
+                albedo = lerp(albedo, albedo * 0.75 + 0.16, airy * 0.85);    // milky, lighter than the flat film
 
                 // ---- lighting: diffuse + highlight + environment reflection
                 Light light = GetMainLight();
@@ -247,8 +247,9 @@ Shader "CarExpert/VinylWrap"
                 float3 col = diffuse + specular + reflection;
                 // crease ring: a thin shadow on the side away from the light, a faint bright line on the lit side
                 float facingLight = dot(rimDir, light.direction);
-                col *= 1.0 - bubbleRim * saturate(-facingLight * 1.5 + 0.35) * 0.45;
-                col += bubbleRim * saturate(facingLight) * 0.12 * light.color;
+                col *= 1.0 - bubbleRim * lerp(0.35, 0.7, saturate(-facingLight * 1.5 + 0.35)); // dark crease all round
+                col += bubbleRim * saturate(facingLight) * 0.3 * light.color;
+                col += bubbleLift * 0.07 * (light.color * 0.5 + SampleSH(nBase));                // soft sheen on the dome, any light
                 col += lip * 0.25 * (light.color * 0.6 + 0.2);          // bright lifted edge while laying / peeling
 
                 float a = on * exterior;

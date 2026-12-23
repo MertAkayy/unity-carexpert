@@ -1,4 +1,5 @@
 using CarExpert.Player;
+using CarExpert.Surface;
 using CarExpert.Vehicle;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -50,7 +51,7 @@ namespace CarExpert.Driving
             }
             if (hitT == null) return false;
             for (var t = hitT; t != null; t = t.parent)
-                if (t.GetComponentInChildren<VehicleWindow>(true) != null)
+                if (t.GetComponent<CarSurface>() != null || t.GetComponentInChildren<VehicleWindow>(true) != null) // a car without door glass (roadster) has only the surface
                 {
                     var model = hitT.GetComponentInParent<CarModel>();
                     var films = hitT.GetComponentInParent<Customization.CarFilms>();
