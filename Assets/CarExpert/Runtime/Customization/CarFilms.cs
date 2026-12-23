@@ -102,7 +102,7 @@ namespace CarExpert.Customization
         [Header("Bubbles")]
         [SerializeField] private Vector2Int bubbleCount = new(14, 24);
         [Tooltip("Bubble radius range in metres (big enough to spot).")]
-        [SerializeField] private Vector2 bubbleRadius = new(0.018f, 0.04f);
+        [SerializeField] private Vector2 bubbleRadius = new(0.012f, 0.05f);
 
         private class Wrap
         {
@@ -528,7 +528,7 @@ namespace CarExpert.Customization
         {
             float scale = Mathf.Max(1e-4f, w.renderer.transform.lossyScale.x);
             w.bubbles[w.bubbleCount] = (Vector4)w.renderer.transform.InverseTransformPoint(worldPoint);
-            w.bubbles[w.bubbleCount].w = Random.Range(bubbleRadius.x, bubbleRadius.y) / scale;
+            w.bubbles[w.bubbleCount].w = Mathf.Lerp(bubbleRadius.x, bubbleRadius.y, Random.value * Random.value) / scale; // mostly small, a few big
             w.remaining[w.bubbleCount] = 1f;
             w.bubbleCount++;
         }
