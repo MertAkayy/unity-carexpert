@@ -524,6 +524,53 @@ namespace CarExpert.Customization
             }
         }
 
+        /// <summary>
+        /// A random spot of this panel's outside paintwork that the player can see and reach (world space). False when the
+        /// try missed: call it again.
+        /// </summary>
+        public bool PickPaintedSpot(Renderer r, out Vector3 point, out Vector3 normal)
+        {
+            point = normal = default;
+            if (!SampleSurface(r, out var sample))
+            {
+                // mesh not readable: aim at the panel's collider from outside
+                if (!r.TryGetComponent<Collider>(out var col) || !col.enabled) return false;
+                Bounds b = col.bounds;
+                var target = new Vector3(Random.Range(b.min.x, b.max.x), Random.Range(b.min.y, b.max.y), Random.Range(b.min.z, b.max.z));
+                Vector3 outward = (target - transform.TransformPoint(_carBounds.center)).normalized;
+                if (!col.Raycast(new Ray(target + outward * 2f, -outward), out var hit, 4f) || Vector3.Dot(hit.normal, outward) < 0.25f) return false;
+                point = hit.point;
+                normal = hit.normal;
+                return Visible(r, point, normal);
+            }
+            if (!sample.Pick(out var p, out var n, out var uv, out float mask)) return false;
+            if (!_rules.TryGetValue(r, out var rules))
+            {
+                _rules[r] = rules = new MaterialPropertyBlock();
+                SetAtlasMask(rules, r);
+            }
+            if (!FilmShows(r, rules, sample, p, n, uv, mask)) return false;
+            point = r.transform.TransformPoint(p);
+            normal = r.transform.TransformDirection(n).normalized;
+            return Visible(r, point, normal);
+        }
+
+        private readonly Dictionary<Renderer, MaterialPropertyBlock> _rules = new();
+
+        /// <summary>Ray against a panel's own mesh (its collider can be a simpler shape).</summary>
+        public bool RaycastPanel(Renderer r, Ray ray, float maxDistance, out float distance, out Vector3 normal)
+        {
+            distance = 0f; normal = default;
+            if (!SampleSurface(r, out var s))
+            {
+                if (!r.TryGetComponent<Collider>(out var col) || !col.Raycast(ray, out var hit, maxDistance)) return false;
+                distance = hit.distance;
+                normal = hit.normal;
+                return true;
+            }
+            return RaycastMesh(new ShellMesh { renderer = r, verts = s.verts, tris = s.tris }, ray, maxDistance, out distance, out normal);
+        }
+
         private void AddBubble(Wrap w, Vector3 worldPoint)
         {
             float scale = Mathf.Max(1e-4f, w.renderer.transform.lossyScale.x);

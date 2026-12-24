@@ -137,6 +137,8 @@ namespace CarExpert.Vehicle
             // cars placed in the scene get this when the scene loads; a car spawned later needs it now (doors shut)
             if ((_current.GetComponent<CarSurface>() != null || _current.GetComponentInChildren<VehicleWindow>(true) != null) && _current.GetComponent<CarFilms>() == null)
                 _current.AddComponent<CarFilms>();
+            if (_current.GetComponent<CarSurface>() != null && _current.GetComponent<Dents.CarDents>() == null)
+                _current.AddComponent<Dents.CarDents>();
         }
 
         private void OnGUI()

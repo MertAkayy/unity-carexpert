@@ -132,13 +132,14 @@ namespace CarExpert.Driving
             }
         }
 
-        /// <summary>The test car gets the garage car's vinyl wraps (with their bubbles) and window tint.</summary>
+        /// <summary>The test car gets the garage car's vinyl wraps (with their bubbles), window tint and dents.</summary>
         private static void CopyLookToTestCar(Scene test)
         {
             if (_sourceCar == null || !test.IsValid()) return;
             var films = _sourceCar.GetComponent<Customization.CarFilms>();
             var body = _sourceCar.GetComponent<CarBodyColor>();
-            if (films == null && body == null) return;
+            var dents = _sourceCar.GetComponent<Dents.CarDents>();
+            if (films == null && body == null && dents == null) return;
             foreach (var root in test.GetRootGameObjects())
             {
                 var car = root.GetComponentInChildren<VehicleDriveController>(); // active only: skips a swapped-out car
@@ -154,6 +155,12 @@ namespace CarExpert.Driving
                     var target = car.GetComponent<CarBodyColor>();
                     if (target == null) target = car.gameObject.AddComponent<CarBodyColor>();
                     body.CopyTo(target);
+                }
+                if (dents != null)
+                {
+                    var target = car.GetComponent<Dents.CarDents>();
+                    if (target == null) target = car.gameObject.AddComponent<Dents.CarDents>();
+                    dents.CopyTo(target);
                 }
                 break;
             }
