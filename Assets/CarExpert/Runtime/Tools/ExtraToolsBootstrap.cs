@@ -5,7 +5,7 @@ namespace CarExpert.Tools
 {
     /// <summary>
     /// Gives every player with a toolbelt the customisation tools at runtime (no scene changes needed):
-    /// Vinyl Wrap, Heat Gun, Window Tint and the wall Paint Roller, after the tools already in the scene.
+    /// Vinyl Wrap, Heat Gun, Window Tint, the wall Paint Roller and the Dent Puller, after the tools already in the scene.
     /// Their models are built from simple primitives.
     /// </summary>
     public static class ExtraToolsBootstrap
@@ -31,6 +31,7 @@ namespace CarExpert.Tools
                 if (belt.GetComponentInChildren<HeatGun>(true) == null) { CreateHeatGun(cam.transform); added = true; }
                 if (belt.GetComponentInChildren<WindowTintTool>(true) == null) { CreateTintTool(cam.transform); added = true; }
                 if (belt.GetComponentInChildren<PaintBrushTool>(true) == null) { CreateBrush(cam.transform); added = true; }
+                if (belt.GetComponentInChildren<DentPullerTool>(true) == null) { CreateDentPuller(cam.transform); added = true; }
                 if (added) belt.Refresh();
             }
         }
@@ -85,6 +86,21 @@ namespace CarExpert.Tools
             var tool = root.AddComponent<PaintBrushTool>();
             tool.Setup("Paint Roller", model);
             tool.SetSleeve(sleeve.GetComponent<Renderer>());
+        }
+
+        private static void CreateDentPuller(Transform cam)
+        {
+            var root = Root("Dent Puller", cam, out var model);
+            // the cup's open side looks forward (+Z), the handle is towards the player
+            var rubber = Mat(new Color(0.75f, 0.12f, 0.1f));
+            var dark = Mat(new Color(0.1f, 0.1f, 0.11f));
+            var along = new Vector3(90f, 0f, 0f);
+            Part(PrimitiveType.Cylinder, "Lip", model, new Vector3(0f, 0f, -0.004f), new Vector3(0.115f, 0.004f, 0.115f), along, rubber);
+            Part(PrimitiveType.Cylinder, "Cup", model, new Vector3(0f, 0f, -0.014f), new Vector3(0.09f, 0.008f, 0.09f), along, rubber);
+            Part(PrimitiveType.Cylinder, "Neck", model, new Vector3(0f, 0f, -0.045f), new Vector3(0.028f, 0.028f, 0.028f), along, dark);
+            Part(PrimitiveType.Cylinder, "Handle", model, new Vector3(0f, 0f, -0.08f), new Vector3(0.026f, 0.06f, 0.026f), new Vector3(0f, 0f, 90f), dark);
+            var tool = root.AddComponent<DentPullerTool>();
+            tool.Setup("Dent Puller", model);
         }
 
         private static GameObject Root(string name, Transform cam, out GameObject model)

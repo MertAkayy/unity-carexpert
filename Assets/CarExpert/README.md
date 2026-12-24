@@ -24,6 +24,7 @@ on the older scripts in `Assets/Scripts`.
 | F | UV flashlight on / off |
 | 1 / 2 / 3 / 4 | Hands / Paint Gun / Washer / Orbital Sander |
 | 5 / 6 / 7 | Vinyl Wrap / Heat Gun / Window Tint (added to the player automatically) |
+| 9 | Dent Puller (added automatically): hold LMB on a dent, pull the mouse towards you, let go in the green |
 | Left mouse (hold) | Spray with the equipped tool |
 | R / Shift+R | Paint gun: next / previous color (20 colors) |
 | Mouse wheel | Paint gun / washer: spray size (a ring on the car previews the area) |
@@ -51,6 +52,7 @@ on the older scripts in `Assets/Scripts`.
 | `Tools/PlayerToolbelt`, `SprayTool`, `PaintSprayGun`, `CarWasher` | Number-key toolbelt and the spray tools. |
 | `Tools/OrbitalSander`, `Repair/RustRepairSpot`, `Resources/CarExpertRustRepair.shader` | Rust repair: sand → bare metal → paint. |
 | `Customization/CarFilms`, `Tools/VinylWrapTool`, `HeatGun`, `WindowTintTool`, `ExtraToolsBootstrap` | Vinyl wrap films (with air bubbles), heat gun, window tint. |
+| `Dents/CarDents`, `Tools/DentPullerTool`, `Resources/CarExpertDent.shader` | Dents in the panels and the suction cup that pulls them out. |
 | `Placement/GarageArea`, `PlaceableItem`, `PlayerPlacer` + `Resources/CarExpertPlacementGhost.shader` | Moving garage props inside the garage with a green / red fit preview. |
 | `Driving/*` | Test drive: `VehicleDriveController` (WheelCollider physics, automatic P/R/N/D), `VehicleDriveInput`, `SteeringWheelAnimator`, `DashboardGauges`, `DriverCamera`, `TestDriveHud`, `TestDriveSession` / `TestDriveLauncher` (garage ↔ test drive). |
 
@@ -317,6 +319,27 @@ A progress bar under the crosshair shows sanding / painting progress while you a
 How it works: each spot keeps a small mask texture (rust left / paint / area, ~300 px per meter) on the CPU,
 so progress is exact. A shared overlay (`CarExpert/RustRepair`) projects it onto the panel like a decal, only on faces
 looking out of the panel. The panel's own material is never changed.
+
+## Dent pulling
+
+Every car with a `CarSurface` gets 3-5 dents in its doors, hood and trunk, in new places every Play (no scene changes).
+No two look the same: irregular, stretched outlines, a deepest point off to one side, different depths, sometimes a fold.
+The metal around a dent stays flat.
+
+1. Take the **Dent Puller (9)**. Every dent left on the car you look at has a small orange mark (faint = on the other side).
+2. Aim at a dent and **hold LMB**: the cup sticks on (and wipes its spot clean).
+3. **Pull the mouse towards you.** The tension meter rises and the metal comes out a little, but it keeps pulling back.
+4. **Let go while the needle is in the green** and the whole dent pops out in one pull. Around the green the metal fights
+   and the needle shakes in and out of it, so wait for the right moment. Big, deep dents have the green higher up.
+   Miss it and nothing changes: try again. At the top of the meter the cup slips off.
+   *Vibration* and *Green Size* on `DentPullerTool` make it harder or easier.
+
+- Put `CarDents` on a car yourself to change the number, size, stretch and depth of its dents (*Count* 0, 0 = none). Its context menu
+  *New Dents* makes new ones in Play mode. The speeds and zone sizes are on `DentPullerTool`.
+- The test drive car gets the same dents that are left on the garage car.
+- How it works: `CarExpertDent.shader` is an overlay that works out how the light would change if the panel were pushed
+  in there, and darkens / brightens whatever is on it (paint, rust, vinyl, dirt). The car's meshes are not changed.
+  The sounds are made in code.
 
 ## Vinyl wrap and window tint
 
