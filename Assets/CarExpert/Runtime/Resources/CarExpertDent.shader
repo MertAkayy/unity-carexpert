@@ -64,30 +64,33 @@ Shader "CarExpert/Dent"
             }
 
             // Depth of the dent at a point of the panel: 0 = untouched, about 1 = deepest. It fades to exactly 0 at the
-            // outline and never goes below, so the metal around it stays flat. Every seed gives another shape: a main hollow
-            // whose deepest point is off to one side, one or two smaller hits run into it, sometimes a fold along the bottom.
+            // outline and never goes below, so the metal around it stays flat. Sheet metal gives in one clean sweep, so there is
+            // no small detail in here: one hollow with a bend line, bent like a bean, wider at one end and deepest off to one side, with one
+            // wide, shallow hit melting into it. Every seed gives another shape.
             float DentDepth (float2 q, float seed)
             {
                 float2 k = float2(seed * 91.7, seed * 57.3);
-                float2 p = q + float2(Noise(q * 0.95 + k), Noise(q * 0.95 + k.yx + 7.7)) * 0.75
-                             + float2(Noise(q * 2.2 + k + 3.1), Noise(q * 2.2 - k)) * 0.09;
                 float r1 = Hash(k), r2 = Hash(k + 1.3), r3 = Hash(k + 2.7), r4 = Hash(k + 4.1), r5 = Hash(k + 5.9), r6 = Hash(k + 7.2);
 
-                float bowl = pow(saturate(1.0 - dot(p, p)), lerp(1.8, 2.8, r1));
-                float2 lean; sincos(r2 * 6.2832, lean.y, lean.x);
-                bowl *= 1.0 + 0.75 * dot(p, lean);
+                float x = clamp(q.x, -1.3, 1.3);
+                float2 p = q;
+                p.y = (p.y + (r1 - 0.5) * 0.9 * (x * x - 0.3)) * (1.0 + (r2 - 0.5) * 0.6 * x);
+                p *= 1.0 + 0.6 * Noise(q * 0.85 + k);
 
-                float2 c1, c2;
-                sincos(r3 * 6.2832, c1.y, c1.x); sincos((r3 + 0.3 + r4 * 0.4) * 6.2832, c2.y, c2.x);
-                float2 d1 = (p - c1 * lerp(0.45, 0.75, r5)) / lerp(0.5, 0.75, r4);
-                float2 d2 = (p - c2 * lerp(0.4, 0.8, r6)) / lerp(0.4, 0.65, r2);
-                float hit1 = pow(saturate(1.0 - dot(d1, d1)), 2.0) * lerp(0.2, 0.6, r6);
-                float hit2 = pow(saturate(1.0 - dot(d2, d2)), 2.0) * lerp(0.0, 0.4, r1);
-                float depth = 1.0 - (1.0 - bowl * 0.85) * (1.0 - hit1) * (1.0 - hit2);
+                float2 lean; sincos(r3 * 6.2832, lean.y, lean.x);
+                float bowl = saturate(1.0 - dot(p, p));
+                // steep and clear on the side that was hit, running out softly on the other
+                bowl = pow(bowl, clamp(1.8 - 0.6 * dot(p, lean), 1.3, 2.6)) * (1.0 + 0.55 * dot(p, lean));
 
-                float across = dot(p, float2(-lean.y, lean.x)) + Noise(q * 0.9 - k) * 0.5;
-                float fold = saturate(1.0 - sqrt(across * across + 0.012) * 1.7);
-                return depth + fold * bowl * 0.4 * smoothstep(0.35, 0.8, r5);
+                // the metal folds along one clean line down the length of the dent, strongest in the middle
+                float across = p.y + (r5 - 0.5) * 0.5 + p.x * (r6 - 0.5) * 0.7;
+                bowl += bowl * 0.35 * lerp(0.3, 1.0, r2) * (1.0 - sqrt(across * across + 0.03));
+
+                float2 c; sincos(r4 * 6.2832, c.y, c.x);
+                float2 h = (p - c * lerp(0.35, 0.6, r5)) / 0.7;
+                float hit = saturate(1.0 - dot(h, h));
+                hit *= hit * lerp(0.15, 0.5, r6);
+                return (bowl * 0.85 + hit * (1.0 - saturate(bowl * 0.85))) * (1.0 - smoothstep(1.35, 1.75, length(q)));
             }
 
             float3 Diffuse (float3 n, Light light)
@@ -101,6 +104,15 @@ Shader "CarExpert/Dent"
                 float3 sun = light.color * light.shadowAttenuation * pow(saturate(dot(n, h)), 90.0) * 0.7;
                 float fresnel = 0.05 + 0.5 * pow(1.0 - saturate(dot(n, v)), 5.0);
                 return sun + GlossyEnvironmentReflection(reflect(-v, n), 0.25, 1.0) * fresnel;
+            }
+
+            // what clean paint mirrors: bright sky above the horizon, dark ground below it
+            float3 Mirror (float3 n, float3 v)
+            {
+                float up = reflect(-v, n).y;
+                float3 sky = SampleSH(float3(0, 1, 0)), ground = SampleSH(float3(0, -1, 0)) * 0.5;
+                sky = lerp(dot(sky, float3(0.2126, 0.7152, 0.0722)), sky, 0.45);
+                return lerp(ground, sky * (0.5 + 0.6 * exp(-max(up, 0.0) * 2.0)), smoothstep(-0.2, 0.25, up));
             }
 
             half4 frag (Varyings i) : SV_Target
@@ -135,12 +147,12 @@ Shader "CarExpert/Dent"
                     if (r > 1.8) continue;
                     any = true;
 
-                    const float e = 0.04;
+                    const float e = 0.025;
                     float depth = DentDepth(q, seed);
                     float2 slope = float2(DentDepth(q + float2(e, 0), seed) - DentDepth(q - float2(e, 0), seed),
                                           DentDepth(q + float2(0, e), seed) - DentDepth(q - float2(0, e), seed)) / (2.0 * e);
                     // the sides lean towards the deepest point; outside the outline the slope is 0
-                    bend += (u * slope.x / size.x + w * slope.y / size.y) * 0.34 * deep;
+                    bend += (u * slope.x / size.x + w * slope.y / size.y) * 0.28 * deep;
                     hollow += depth * 0.2 * max(deep, 0.0);
 
                     // a ring of light runs outward when the metal pops back
@@ -164,6 +176,10 @@ Shader "CarExpert/Dent"
                 change *= 1.0 - saturate(hollow);
                 float3 shine = max(Shine(bent, v, light) - Shine(n, v, light), 0.0);
                 shine += SampleSH(float3(0, 1, 0)) * saturate(skyward) * 0.22; // black paint has nothing to brighten
+                // only inside the dent: a glow around it would look like a raised rim
+                float3 mirror = (Mirror(bent, v) - Mirror(n, v)) * saturate(hollow * 25.0);
+                shine += max(mirror, 0.0) * 0.35;
+                change *= 1.0 - saturate(-dot(mirror, grey) * 0.5);
                 return half4(shine + flash * 0.5, clamp(change, 0.1, 3.0));
             }
             ENDHLSL
