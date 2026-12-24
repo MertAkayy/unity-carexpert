@@ -323,7 +323,7 @@ looking out of the panel. The panel's own material is never changed.
 ## Dent pulling
 
 Every car with a `CarSurface` gets 3-5 dents in its doors, hood and trunk, in new places every Play (no scene changes).
-No two look the same: irregular, stretched outlines, a deepest point off to one side, different depths, sometimes a fold.
+No two look the same: smooth hollows with irregular, stretched outlines, a deepest point off to one side, different depths.
 The metal around a dent stays flat.
 
 1. Take the **Dent Puller (9)**. Every dent left on the car you look at has a small orange mark (faint = on the other side).
