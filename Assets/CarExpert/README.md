@@ -100,8 +100,7 @@ with the same features as the Polygon cars. The pack's cars are put together dif
 - renames the parts to the Polygon names (`_Body`, `_Door_LF`, `_Boot`, `_Wheel_fl`, `_SteeringW`...), working out the
   side and front / rear from where each part is (some of the pack's names are wrong);
 - moves the pivots of the side doors (front edge), trunk (top front edge), pickup tailgate (bottom edge) and wheels
-  (middle). The roadster's front trunk stays shut, and so do sliding,
-  folding and rear doors (vans, ambulance, bus). Parts that stay shut are named `_Body_...`, so they still take paint,
+  (middle). Sliding, folding and rear doors stay shut (vans, ambulance, bus). Parts that stay shut are named `_Body_...`, so they still take paint,
   dirt and wash;
 - marks the faces that show the body colour (in the mesh's UV3), so paint, sanding, rust and vinyl go exactly there,
   like the body-colour area of the Polygon cars' texture. The body colour is the part of the pack's texture that changes
@@ -109,7 +108,7 @@ with the same features as the Polygon cars. The pack's cars are put together dif
 The custom body colour (**K** in the test bay, `CarBodyColor`) works too: it recolours every texel with the body
 colour in a copy of the car's texture (`Match Body Color`, with the UV of a body face the builder found).
 The changed meshes are saved in `Vehicles/Cars/Meshes/Universal_<Car>_Meshes.asset`; the pack is not changed.
-The pack's cars have no separate hood. Modern, Sport and Pickup get theirs from our own models in
+Of the pack's cars only the roadster has a separate hood (the pack calls it a trunk), with a luggage space below it. Modern, Sport and Pickup get theirs from our own models in
 `polyperfect/Poly Universal Pack/- Meshes/Cars/with-hood` (`car-modern.fbx`, `car-sport-modern.fbx`, `car-pickup-modern.fbx`):
 the pack's model with the hood separated from the body in Blender. The builder takes only the body and the hood from them and adds
 an underside to the hood. To give another car a hood, put a model named like the car there and build again. Under the

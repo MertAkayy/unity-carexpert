@@ -19,10 +19,9 @@ namespace CarExpert.Editor
     ///    paint stays off them;
     ///  - parts get the names the garage looks for (_Body, _Door_LF..., _Bonnet_01, _Boot, _Wheel_fl..., _SteeringW).
     ///    Sides and front / rear come from where each part is, not from its name (the pack mixes up some names);
-    ///  - side doors and the trunk / tailgate get their pivot on the hinge edge, wheels in their middle. The
-    ///    pack has no hoods: a car opens its hood if there is a model with the hood cut out in <see cref="HoodFolder"/>
-    ///    (see <see cref="UseHoodModel"/>). The roadster's front trunk stays shut, and so do sliding, folding and rear
-    ///    doors. Parts that stay shut are named "_Body_..." so they still take paint, dirt and wash;
+    ///  - side doors and the trunk / tailgate get their pivot on the hinge edge, wheels in their middle. Only the
+    ///    roadster has a hood of its own (its front trunk); another car opens its hood if there is a model with the hood
+    ///    cut out in <see cref="HoodFolder"/> (see <see cref="UseHoodModel"/>). Sliding, folding and rear doors stay shut. Parts that stay shut are named "_Body_..." so they still take paint, dirt and wash;
     ///  - the faces that show the body colour are marked in the mesh (UV3.x = 1), so paint, rust and vinyl go
     ///    exactly there and not on the black trim, like the body-colour area of the Polygon cars' texture.
     ///    The body colour is the part of the texture that changes between the pack's colour variants (-a, -b...).
@@ -471,7 +470,7 @@ namespace CarExpert.Editor
         {
             var hood = parts.FirstOrDefault(p => p.Name.EndsWith("_Bonnet_01"));
             var body = parts.First(p => p.Kind == Kind.Body);
-            if (hood == null) return;
+            if (hood == null || hood.Inside == null) return; // a finished hood (the roadster's) has its own space below
             var rim = Outline(hood.Main).Select(v => hood.T.TransformPoint(v)).ToList();
             if (rim.Count < 4 || !DarkTrim(body, out int slot, out var uv))
             {
@@ -726,16 +725,16 @@ namespace CarExpert.Editor
                         side[i].Name = $"{prefix}_Door_{l}{(i == 0 ? "F" : "R")}";
             }
 
-            // the hood from the car's own hood model
-            foreach (var lid in parts.Where(p => p.Kind == Kind.Lid && p.CarBounds.center.z > 0f && p.Name.ToLowerInvariant().EndsWith("hood")))
+            // a lid at the front is the hood: from the car's own hood model, or the roadster's front trunk
+            foreach (var lid in parts.Where(p => p.Kind == Kind.Lid && p.CarBounds.center.z > 0f))
                 lid.Name = $"{prefix}_Bonnet_01";
 
-            // trunk or tailgate at the back (a tailgate stands upright); another lid at the front (front trunk) stays shut
+            // trunk or tailgate at the back (a tailgate stands upright)
             foreach (var lid in parts.Where(p => p.Kind == Kind.Lid && p.CarBounds.center.z < 0f))
                 lid.Name = lid.Name.ToLowerInvariant().Contains("tailgate") || lid.CarBounds.size.y > 1.5f * lid.CarBounds.size.z
                     ? $"{prefix}_Tailgate" : $"{prefix}_Boot";
 
-            // everything else (front trunk, sliding / rear doors, a third door) stays shut, as part of the body
+            // everything else (sliding / rear doors, a third door) stays shut, as part of the body
             foreach (var p in parts.Where(p => !p.Name.StartsWith(prefix)))
             {
                 p.Kind = Kind.Other;
