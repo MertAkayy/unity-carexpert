@@ -329,10 +329,11 @@ The metal around a dent stays flat.
 1. Take the **Dent Puller (9)**. Every dent left on the car you look at has a small orange mark (faint = on the other side).
 2. Aim at a dent and **hold LMB**: the cup sticks on (and wipes its spot clean).
 3. **Pull the mouse towards you.** The tension meter rises and the metal comes out a little, but it keeps pulling back.
-4. **Let go while the needle is in the green** and the whole dent pops out in one pull. Around the green the metal fights
+4. **Let go while the needle is in the bright green** and the whole dent pops out in one pull. Around the green the metal fights
    and the needle shakes in and out of it, so wait for the right moment. Big, deep dents have the green higher up.
-   Miss it and nothing changes: try again. At the top of the meter the cup slips off.
-   *Vibration* and *Green Size* on `DentPullerTool` make it harder or easier.
+   The **darker green** above and below it takes out only half of the dent, so it needs another pull.
+   Miss both and nothing changes: try again. At the top of the meter the cup slips off.
+   *Vibration*, *Green Size*, *Dark Green Size* and *Dark Green Amount* on `DentPullerTool` make it harder or easier.
 
 - Put `CarDents` on a car yourself to change the number, size, stretch and depth of its dents (*Count* 0, 0 = none). Its context menu
   *New Dents* makes new ones in Play mode. The speeds and zone sizes are on `DentPullerTool`.

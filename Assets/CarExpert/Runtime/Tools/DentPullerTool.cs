@@ -10,8 +10,8 @@ namespace CarExpert.Tools
     /// <summary>
     /// Suction cup for pulling dents out (<see cref="CarDents"/>). Press LMB on a dent to stick the cup on, keep it held and
     /// pull the mouse towards you: the tension rises, and the metal pulls back. Around the green zone the metal
-    /// fights and the needle shakes in and out of it. Let go while it is inside and the whole dent pops out in one go; miss it and nothing happens. Pull too hard and
-    /// the cup slips off.
+    /// fights and the needle shakes in and out of it. Let go while it is inside and the whole dent pops out in one go; in the darker green around it only half
+    /// of the dent comes out. Miss both and nothing happens. Pull too hard and the cup slips off.
     /// </summary>
     public class DentPullerTool : PlayerTool
     {
@@ -23,8 +23,12 @@ namespace CarExpert.Tools
         [SerializeField] private float pixelsForFullTension = 420f;
         [Tooltip("Tension lost per second: the metal pulls back.")]
         [SerializeField] private float pullBack = 0.38f;
-        [Tooltip("Height of the green zone (1 = the whole meter).")]
+        [Tooltip("Height of the bright green zone, which takes the whole dent out (1 = the whole meter).")]
         [SerializeField] private float greenSize = 0.2f;
+        [Tooltip("Height of the darker green above and below it, which takes only a part of the dent out. 0 = none.")]
+        [SerializeField] private float darkGreenSize = 0.07f;
+        [Tooltip("How much of a dent one pull in the darker green takes out. 0.5 = half, so two pulls fix it.")]
+        [SerializeField, Range(0.1f, 1f)] private float darkGreenAmount = 0.5f;
         [Tooltip("How far the needle shakes up and down around the green zone (1 = the whole meter). 0 = no shaking.")]
         [SerializeField] private float vibration = 0.3f;
         [Tooltip("How fast it shakes. 1 = normal.")]
@@ -42,7 +46,7 @@ namespace CarExpert.Tools
         private CarDents.Dent _aimed, _pulling;
         private FirstPersonController _player;
         private PlayerInteractor _interactor;
-        private float _tension, _shake, _shift, _vibration, _vibrationTime, _greenAt;
+        private float _tension, _shake, _shift, _vibration, _vibrationTime, _greenAt, _darkGreenAt;
         private bool _wasGreen;
         private string _message;
         private Color _messageColor;
@@ -56,7 +60,8 @@ namespace CarExpert.Tools
         public float Tension => Mathf.Clamp01(_tension + _vibration);
         /// <summary>Middle of the green zone: big, deep dents need a stronger pull.</summary>
         public float GreenCenter => _pulling == null ? 0f
-            : Mathf.Lerp(0.48f, 0.75f, Mathf.InverseLerp(0.03f, 0.16f, _pulling.Radius * _pulling.Deepness)) + _shift;
+            : Mathf.Min(Mathf.Lerp(0.48f, 0.75f, Mathf.InverseLerp(0.03f, 0.16f, _pulling.Radius * _pulling.Deepness)) + _shift,
+                0.95f - greenSize * 0.5f - darkGreenSize); // always leaves some red at the top
 
         protected override void Awake()
         {
@@ -135,7 +140,7 @@ namespace CarExpert.Tools
             _tension = 0f;
             _shift = Random.Range(-greenShift, greenShift);
             _vibration = 0f;
-            _greenAt = -1f;
+            _greenAt = _darkGreenAt = -1f;
             _vibrationTime = Random.value * 100f; // shakes differently on every pull
             _wasGreen = false;
             _message = null;
@@ -166,6 +171,7 @@ namespace CarExpert.Tools
             if (green && !_wasGreen) _audio.PlayOneShot(_tick);
             _wasGreen = green;
             if (green) _greenAt = Time.unscaledTime;
+            else if (off <= greenSize * 0.5f + darkGreenSize) _darkGreenAt = Time.unscaledTime;
             _shake = Mathf.Max(near, Mathf.InverseLerp(GreenCenter, 1f, _tension));
 
             if (_tension >= 1f)
@@ -177,8 +183,9 @@ namespace CarExpert.Tools
             }
             if (mouse.leftButton.isPressed) return;
 
-            // let go
-            if (Time.unscaledTime - _greenAt > Grace) // it was green on the screen when you let go: that counts
+            // let go: what was on the screen a moment ago counts
+            bool full = Time.unscaledTime - _greenAt <= Grace;
+            if (!full && Time.unscaledTime - _darkGreenAt > Grace)
             {
                 Say(Tension > GreenCenter ? "Too strong! Try again" : off < 0.2f ? "So close! A little more" : "Too weak! Pull harder", Info);
                 _audio.PlayOneShot(_slip, 0.5f);
@@ -186,9 +193,10 @@ namespace CarExpert.Tools
                 return;
             }
             var car = _pullingCar;
-            car.Pop(_pulling, 1f);
-            _audio.PlayOneShot(_pop);
-            Say(car.Left == 0 ? "All dents are gone. Good as new!" : $"Pop! Dent gone, {car.Left} left", Good);
+            car.Pop(_pulling, full ? 1f : darkGreenAmount);
+            _audio.PlayOneShot(_pop, _pulling.Fixed ? 1f : 0.5f);
+            if (!_pulling.Fixed) Say("Good pull! The dent is smaller now, pull once more", Info);
+            else Say(car.Left == 0 ? "All dents are gone. Good as new!" : $"Pop! Dent gone, {car.Left} left", Good);
             Detach();
         }
 
@@ -236,12 +244,12 @@ namespace CarExpert.Tools
         // ------------------------------------------------------------------ HUD
 
         public override void DrawHud(Rect area) =>
-            GUI.Label(area, "Dent puller:   [LMB hold] on a dent, pull the mouse towards you, let go while the needle is in the green");
+            GUI.Label(area, "Dent puller:   [LMB hold] on a dent, pull the mouse towards you, let go in the bright green (dark green = only half)");
 
         public override void DrawCenterHud(float cx, float cy)
         {
             _text ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 16, fontStyle = FontStyle.Bold };
-            if (_pulling != null) { DrawMeter(cx + 170f, cy - 120f); Line(cx, cy - 170f, "Pull the mouse towards you, let go in the green", Color.white); return; }
+            if (_pulling != null) { DrawMeter(cx + 170f, cy - 120f); Line(cx, cy - 170f, "Pull the mouse towards you, let go in the bright green", Color.white); return; }
             if (_car != null) DrawMarkers();
             if (_message != null && Time.time < _messageUntil) Line(cx, cy - 90f, _message, _messageColor);
             else if (_aimed != null) Line(cx, cy - 90f, "Hold [LMB] to stick the cup on", Info);
@@ -272,7 +280,9 @@ namespace CarExpert.Tools
             GUI.color = new Color(0f, 0f, 0f, 0.7f);
             GUI.DrawTexture(new Rect(x - 3f, y - 3f, w + 6f, h + 6f), Texture2D.whiteTexture);
             Box(0f, 1f, new Color(0.35f, 0.35f, 0.37f));
-            Box(c + greenSize * 0.5f, 1f, new Color(0.8f, 0.25f, 0.2f));
+            float dark = greenSize * 0.5f + darkGreenSize;
+            Box(c + dark, 1f, new Color(0.8f, 0.25f, 0.2f));
+            Box(c - dark, c + dark, new Color(0.12f, 0.45f, 0.2f));
             Box(c - greenSize * 0.5f, c + greenSize * 0.5f, new Color(0.3f, 0.95f, 0.4f));
             float at = Tension;
             Box(at - 0.012f, at + 0.012f, Color.black, 9f);
