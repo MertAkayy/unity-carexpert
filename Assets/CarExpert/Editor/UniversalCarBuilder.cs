@@ -19,8 +19,9 @@ namespace CarExpert.Editor
     ///    paint stays off them;
     ///  - parts get the names the garage looks for (_Body, _Door_LF..., _Bonnet_01, _Boot, _Wheel_fl..., _SteeringW).
     ///    Sides and front / rear come from where each part is, not from its name (the pack mixes up some names);
-    ///  - side doors and the trunk / tailgate get their pivot on the hinge edge, wheels in their middle. There is no
-    ///    opening hood: a lid at the front (the roadster's front trunk) stays shut, and so do sliding, folding and rear
+    ///  - side doors and the trunk / tailgate get their pivot on the hinge edge, wheels in their middle. The
+    ///    pack has no hoods: a car opens its hood if there is a model with the hood cut out in <see cref="HoodFolder"/>
+    ///    (see <see cref="UseHoodModel"/>). The roadster's front trunk stays shut, and so do sliding, folding and rear
     ///    doors. Parts that stay shut are named "_Body_..." so they still take paint, dirt and wash;
     ///  - the faces that show the body colour are marked in the mesh (UV3.x = 1), so paint, rust and vinyl go
     ///    exactly there and not on the black trim, like the body-colour area of the Polygon cars' texture.
@@ -32,6 +33,12 @@ namespace CarExpert.Editor
     {
         public const string SourceFolder = "Assets/polyperfect/Poly Universal Pack/- Prefabs/Cars/Cars City";
         public const string MeshFolder = CarPrefabBuilder.OutputFolder + "/Meshes";
+
+        /// <summary>
+        /// Own models with a separate hood, named like the car ("Car_Sport_Modern" -> "car-sport-modern.fbx"): the pack's
+        /// car opened in Blender, the hood separated from the "-base" body, everything exported again.
+        /// </summary>
+        public const string HoodFolder = "Assets/polyperfect/Poly Universal Pack/- Meshes/Cars/with-hood";
 
         /// <summary>The pack's cars that are built (prefab names in <see cref="SourceFolder"/>).</summary>
         // (Taxi, Police, Cargo Van, Ambulance, Firetruck and School Bus work too, but aren't wanted in the game.)
@@ -89,7 +96,7 @@ namespace CarExpert.Editor
             public Transform T;
             public Kind Kind;
             public Bounds CarBounds; // of its painted (non-glass, non-light) mesh, in car space
-            public Mesh Main, Glass, Lights;
+            public Mesh Main, Glass, Lights, Inside;
             public Material[] MainMats, GlassMats, LightsMats;
             public string Name;
         }
@@ -108,6 +115,7 @@ namespace CarExpert.Editor
             var car = new GameObject("CarExpert_" + fileName);
             try
             {
+                UseHoodModel(instance, source.name);
                 var parts = new List<Part>();
                 foreach (var mf in instance.GetComponentsInChildren<MeshFilter>(true))
                 {
@@ -135,6 +143,7 @@ namespace CarExpert.Editor
                 }
                 Name(parts, prefix);
                 foreach (var p in parts) Rebuild(p);
+                AddEngineBay(parts, prefix);
                 body.T.SetAsFirstSibling();
 
                 SaveMeshes(fileName, parts);
@@ -149,6 +158,66 @@ namespace CarExpert.Editor
                 Variants.Clear();
                 _bodyTexture = null;
             }
+        }
+
+        // ------------------------------------------------------------------ hood model
+
+        /// <summary>
+        /// Takes the body and the hood from the car's model in <see cref="HoodFolder"/>, if there is one. The hood is the
+        /// part the pack's car doesn't have, whatever Blender called it ("-hood", "-base.001"). All other parts and all
+        /// materials stay the pack's own, so the export's materials don't matter.
+        /// </summary>
+        private static void UseHoodModel(GameObject instance, string sourceName)
+        {
+            string path = $"{HoodFolder}/{sourceName.ToLowerInvariant().Replace('_', '-')}.fbx";
+            var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (model == null) return;
+
+            var packParts = instance.GetComponentsInChildren<MeshFilter>(true);
+            var body = packParts.FirstOrDefault(f => KindOf(f.name) == Kind.Body);
+            var copy = Object.Instantiate(model, Vector3.zero, Quaternion.identity);
+            try
+            {
+                var parts = copy.GetComponentsInChildren<MeshFilter>(true).Where(f => f.sharedMesh != null).ToList();
+                var newBody = body == null ? null : parts.FirstOrDefault(f => f.name == body.name);
+                var hoods = parts.Where(f => packParts.All(o => o.name != f.name)).ToList();
+                if (newBody == null || hoods.Count != 1 || newBody.sharedMesh.subMeshCount != body.sharedMesh.subMeshCount
+                    || hoods[0].sharedMesh.subMeshCount != 1)
+                {
+                    Debug.LogWarning($"[CarExpert] {path}: expected the body \"{(body != null ? body.name : "?")}\" with the same " +
+                                     $"materials as in the pack, and one new one-material part (the hood); found " +
+                                     $"{hoods.Count} new part(s): {string.Join(", ", hoods.Select(h => h.name))}. The hood stays shut.");
+                    return;
+                }
+
+                var mats = body.GetComponent<MeshRenderer>().sharedMaterials;
+                var hood = new GameObject(Regex.Replace(body.name, "(base|body)$", "hood", RegexOptions.IgnoreCase));
+                hood.transform.SetParent(body.transform.parent, false);
+                hood.transform.SetPositionAndRotation(hoods[0].transform.position, Quaternion.identity);
+                hood.AddComponent<MeshFilter>().sharedMesh = Baked(hoods[0], hood.transform);
+                hood.AddComponent<MeshRenderer>().sharedMaterials = new[] { mats[0] };
+                body.sharedMesh = Baked(newBody, body.transform);
+            }
+            finally
+            {
+                Object.DestroyImmediate(copy);
+            }
+        }
+
+        /// <summary>A copy of a mesh, moved into the space of another object (Blender exports are scaled by 100).</summary>
+        private static Mesh Baked(MeshFilter from, Transform to)
+        {
+            var m = Extract(from.sharedMesh, Enumerable.Range(0, from.sharedMesh.subMeshCount).ToList());
+            var matrix = to.worldToLocalMatrix * from.transform.localToWorldMatrix;
+            m.vertices = m.vertices.Select(v => matrix.MultiplyPoint3x4(v)).ToArray();
+            m.normals = m.normals.Select(v => matrix.MultiplyVector(v).normalized).ToArray();
+            m.tangents = m.tangents.Select(t =>
+            {
+                Vector3 d = matrix.MultiplyVector(t).normalized;
+                return new Vector4(d.x, d.y, d.z, t.w);
+            }).ToArray();
+            m.RecalculateBounds();
+            return m;
         }
 
         private static Kind KindOf(string name)
@@ -386,6 +455,251 @@ namespace CarExpert.Editor
             return Variants[path];
         }
 
+        // ------------------------------------------------------------------ engine bay
+
+        private const string EngineName = "SM_Veh_Sedan_01_Engine_01"; // the engine of the Polygon Sedan
+        private const string AttachFolder = "Assets/external-plugins/PolygonStreetRacer/Prefabs/Vehicles/Attach/";
+        private const string RadiatorName = "SM_Veh_Attach_Cooler_Radiator_01", BatteryName = "SM_Veh_Attach_Battery_01";
+        private const float BatteryScale = 0.88f;
+        private const float ShelfDrop = 0.09f, WallX = 0.56f;              // the walls stand between the front wheels
+
+        /// <summary>
+        /// The pack's cars are hollow under the hood (you'd see the seats and the ground), so a car with a hood gets a dark
+        /// tub: from the outline of the hood in over the wheels, down to a floor. In it: the Polygon Sedan's engine, a radiator behind the grille and a battery in the back corner.
+        /// </summary>
+        private static void AddEngineBay(List<Part> parts, string prefix)
+        {
+            var hood = parts.FirstOrDefault(p => p.Name.EndsWith("_Bonnet_01"));
+            var body = parts.First(p => p.Kind == Kind.Body);
+            if (hood == null) return;
+            var rim = Outline(hood.Main).Select(v => hood.T.TransformPoint(v)).ToList();
+            if (rim.Count < 4 || !DarkTrim(body, out int slot, out var uv))
+            {
+                Debug.LogWarning($"[CarExpert] {hood.Name}: no closed outline or no dark trim colour found; no engine bay.");
+                return;
+            }
+
+            float minZ = rim.Min(v => v.z), maxZ = rim.Max(v => v.z);
+            float backZ = minZ + 0.08f, frontZ = maxZ - 0.22f;
+            // not too deep under a high hood (the pickup), or the parts disappear behind the grille
+            float floor = Mathf.Max(body.CarBounds.min.y + 0.05f,
+                HoodHeight(hood, new Vector3(0f, 0f, (backZ + frontZ) * 0.5f), 0.4f, (frontZ - backZ) * 0.5f) - 0.72f);
+            var shelf = rim.Select(v => new Vector3(Mathf.Clamp(v.x, -WallX, WallX), v.y - ShelfDrop, Mathf.Clamp(v.z, backZ, frontZ))).ToList();
+            var foot = shelf.Select(v => new Vector3(v.x * 0.92f, floor, Mathf.Clamp(v.z, backZ + 0.03f, frontZ - 0.03f))).ToList();
+            var middle = new Vector3(0f, floor, (backZ + frontZ) * 0.5f);
+
+            // flat shaded, every face looks into the bay
+            var verts = new List<Vector3>();
+            void Face(Vector3 a, Vector3 b, Vector3 c)
+            {
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                if (n.sqrMagnitude < 1e-10f) return;
+                Vector3 inside = new Vector3(0f, Mathf.Max(a.y, b.y, c.y) + 0.3f, middle.z);
+                if (Vector3.Dot(n, inside - (a + b + c) / 3f) < 0f) (b, c) = (c, b);
+                verts.Add(a); verts.Add(b); verts.Add(c);
+            }
+            for (int i = 0; i < rim.Count; i++)
+            {
+                int j = (i + 1) % rim.Count;
+                Face(rim[i], rim[j], shelf[j]);
+                Face(rim[i], shelf[j], shelf[i]);
+                Face(shelf[i], shelf[j], foot[j]);
+                Face(shelf[i], foot[j], foot[i]);
+                Face(foot[i], foot[j], middle);
+            }
+            // the battery stands on a tray in the back corner, just under the hood
+            var battery = PolygonPart(BatteryName);
+            var batteryAt = Vector3.zero;
+            float engineHalf = WallX * 0.85f; // room for the engine beside it
+            if (battery != null)
+            {
+                Vector3 half = battery.sharedMesh.bounds.extents * BatteryScale; // turned: its long side lies along the car
+                batteryAt = new Vector3(-(WallX * 0.92f - half.z - 0.015f), 0f, backZ + 0.05f + half.x);
+                batteryAt.y = HoodHeight(hood, batteryAt, half.z, half.x) - 0.06f - half.y * 2f;
+                engineHalf = Mathf.Abs(batteryAt.x) - half.z - 0.012f - 0.015f;
+                Vector3 T(float x, float y, float z) => new(batteryAt.x + x * (half.z + 0.012f), y, batteryAt.z + z * (half.x + 0.012f));
+                void Side(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 outward)
+                {
+                    if (Vector3.Dot(Vector3.Cross(b - a, c - a), outward) < 0f) (b, d) = (d, b);
+                    verts.AddRange(new[] { a, b, c, a, c, d });
+                }
+                float top = batteryAt.y;
+                Side(T(-1, top, -1), T(1, top, -1), T(1, top, 1), T(-1, top, 1), Vector3.up);
+                Side(T(1, floor, -1), T(1, top, -1), T(1, top, 1), T(1, floor, 1), Vector3.right);
+                Side(T(-1, floor, 1), T(1, floor, 1), T(1, top, 1), T(-1, top, 1), Vector3.forward);
+                Side(T(-1, floor, -1), T(1, floor, -1), T(1, top, -1), T(-1, top, -1), Vector3.back);
+            }
+
+            var mesh = new Mesh { vertices = verts.ToArray(), triangles = Enumerable.Range(0, verts.Count).ToArray() };
+            mesh.uv = Enumerable.Repeat(uv, verts.Count).ToArray();
+            mesh.RecalculateNormals();
+            mesh.RecalculateTangents();
+            mesh.RecalculateBounds();
+
+            var car = body.T.parent;
+            string name = prefix + "_EngineBay";
+            Child(car, name, mesh, new[] { body.MainMats[slot] }, collider: true);
+            parts.Add(new Part { T = car.Find(name), Name = name, Kind = Kind.Other, Main = mesh }); // saved with the others
+
+            if (battery != null) Place(car, prefix + "_Battery_01", battery, batteryAt, BatteryScale, 90f);
+
+            // the radiator fills the front, the engine the room behind it
+            float engineFront = frontZ - 0.05f;
+            var radiator = PolygonPart(RadiatorName);
+            if (radiator != null)
+            {
+                Vector3 size = radiator.sharedMesh.bounds.size;
+                var at = new Vector3(0f, floor + 0.01f, frontZ - 0.09f);
+                float scale = Mathf.Min(1.4f, WallX * 1.75f / size.x,
+                    (HoodHeight(hood, at, WallX * 0.8f, size.z) - 0.05f - at.y) / size.y);
+                Place(car, prefix + "_Radiator_01", radiator, at, scale, 0f);
+                engineFront = at.z - size.z * 0.5f * scale - 0.02f;
+            }
+            AddEngine(car, prefix, hood, new Vector3(0f, floor + 0.08f, (backZ + 0.05f + engineFront) * 0.5f),
+                engineHalf * 2f, engineFront - backZ - 0.05f);
+        }
+
+        /// <summary>A small part from the Polygon Street Racer pack, or null (with a warning) if the pack isn't there.</summary>
+        private static MeshFilter PolygonPart(string name)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(AttachFolder + name + ".prefab");
+            var filter = prefab != null ? prefab.GetComponentInChildren<MeshFilter>() : null;
+            if (filter != null && filter.sharedMesh != null) return filter;
+            Debug.LogWarning($"[CarExpert] {AttachFolder}{name}.prefab not found; left out of the engine bay.");
+            return null;
+        }
+
+        /// <summary>Copies a part's mesh and material into the bay, standing with its middle on a point (car space).</summary>
+        private static void Place(Transform car, string name, MeshFilter part, Vector3 foot, float scale, float turn)
+        {
+            var b = part.sharedMesh.bounds;
+            var go = new GameObject(name);
+            go.transform.SetParent(car, false);
+            go.transform.localScale = Vector3.one * scale;
+            go.transform.localRotation = Quaternion.Euler(0f, turn, 0f);
+            go.transform.position = foot - go.transform.localRotation * new Vector3(b.center.x, b.min.y, b.center.z) * scale;
+            go.AddComponent<MeshFilter>().sharedMesh = part.sharedMesh;
+            go.AddComponent<MeshRenderer>().sharedMaterials = part.GetComponent<MeshRenderer>().sharedMaterials;
+            go.AddComponent<MeshCollider>().sharedMesh = part.sharedMesh;
+        }
+
+        private static void AddEngine(Transform car, string prefix, Part hood, Vector3 foot, float width, float length)
+        {
+            // from the built Sedan: there it has its material too
+            var sedan = AssetDatabase.LoadAssetAtPath<GameObject>($"{CarPrefabBuilder.OutputFolder}/CarExpert_Sedan_01_B.prefab");
+            var engine = sedan == null ? null
+                : sedan.GetComponentsInChildren<MeshFilter>(true).FirstOrDefault(f => f.name == EngineName);
+            if (engine == null || engine.sharedMesh == null)
+            {
+                Debug.LogWarning($"[CarExpert] {EngineName} not found: build the Polygon cars first. The bay gets no engine.");
+                return;
+            }
+
+            // as big as fits: under the closed hood, between the walls
+            var b = engine.sharedMesh.bounds;
+            float scale = Mathf.Min(1f, width / b.size.x, length / b.size.z);
+            for (; scale > 0.4f; scale -= 0.02f)
+                if (HoodHeight(hood, foot, b.extents.x * scale, b.extents.z * scale) - 0.05f > foot.y + b.size.y * scale) break;
+            Place(car, prefix + "_Engine_01", engine, foot, scale, 0f);
+        }
+
+        /// <summary>Lowest point of the closed hood over a rectangle around a point (car space).</summary>
+        private static float HoodHeight(Part hood, Vector3 middle, float halfX, float halfZ)
+        {
+            var v = hood.Main.vertices.Select(x => hood.T.TransformPoint(x)).ToArray();
+            var t = hood.Main.triangles;
+            float lowest = float.MaxValue;
+            for (int ix = -2; ix <= 2; ix++)
+            for (int iz = -2; iz <= 2; iz++)
+            {
+                var at = new Vector2(middle.x + ix * 0.5f * halfX, middle.z + iz * 0.5f * halfZ);
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    Vector3 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]];
+                    float d = (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z);
+                    if (Mathf.Abs(d) < 1e-9f) continue;
+                    float wa = ((b.z - c.z) * (at.x - c.x) + (c.x - b.x) * (at.y - c.z)) / d;
+                    float wb = ((c.z - a.z) * (at.x - c.x) + (a.x - c.x) * (at.y - c.z)) / d;
+                    if (wa < 0f || wb < 0f || wa + wb > 1f) continue;
+                    lowest = Mathf.Min(lowest, wa * a.y + wb * b.y + (1f - wa - wb) * c.y);
+                }
+            }
+            return lowest;
+        }
+
+        /// <summary>The outer edge of a sheet, in order: edges with a face on one side only (vents make smaller loops).</summary>
+        private static List<Vector3> Outline(Mesh sheet)
+        {
+            var points = new List<Vector3>();
+            var idOf = new Dictionary<Vector3Int, int>();
+            var v = sheet.vertices;
+            int Id(Vector3 p)
+            {
+                var key = Vector3Int.RoundToInt(p * 1000f); // corners that share a place count as one
+                if (!idOf.TryGetValue(key, out int id)) { idOf[key] = id = points.Count; points.Add(p); }
+                return id;
+            }
+            var t = sheet.triangles.Select(i => Id(v[i])).ToArray();
+            var edges = new HashSet<(int, int)>();
+            for (int i = 0; i < t.Length; i += 3)
+                for (int k = 0; k < 3; k++)
+                {
+                    int a = t[i + k], b = t[i + (k + 1) % 3];
+                    if (a != b && !edges.Remove((b, a))) edges.Add((a, b));
+                }
+
+            var best = new List<Vector3>();
+            float bestSize = 0f;
+            while (edges.Count > 0)
+            {
+                var first = edges.First();
+                edges.Remove(first);
+                var loop = new List<int> { first.Item1 };
+                int at = first.Item2;
+                while (at != first.Item1)
+                {
+                    loop.Add(at);
+                    var next = edges.FirstOrDefault(e => e.Item1 == at);
+                    if (next == default) break;
+                    edges.Remove(next);
+                    at = next.Item2;
+                }
+                if (at != first.Item1) continue; // not closed
+                var b = new Bounds(points[loop[0]], Vector3.zero);
+                foreach (int i in loop) b.Encapsulate(points[i]);
+                if (b.size.x * b.size.z <= bestSize) continue;
+                bestSize = b.size.x * b.size.z;
+                best = loop.Select(i => points[i]).ToList();
+            }
+            return best;
+        }
+
+        /// <summary>A place in the car's texture with its dark plastic colour, which stays the same in every body colour.</summary>
+        private static bool DarkTrim(Part body, out int slot, out Vector2 uv)
+        {
+            slot = 0;
+            uv = default;
+            float best = 60f; // furthest colour that still counts
+            var uvs = body.Main.uv;
+            for (int s = 0; s < body.Main.subMeshCount; s++)
+            {
+                var variants = VariantsOf(body.MainMats[s]);
+                if (variants == null) continue;
+                var t = body.Main.GetTriangles(s);
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    var c = (uvs[t[i]] + uvs[t[i + 1]] + uvs[t[i + 2]]) / 3f;
+                    Color32 k = Sample(variants[0], c);
+                    float off = Mathf.Abs(k.r - 50) + Mathf.Abs(k.g - 50) + Mathf.Abs(k.b - 52);
+                    if (off >= best || IsBodyColour(variants, c)) continue;
+                    best = off;
+                    slot = s;
+                    uv = c;
+                }
+            }
+            return best < 60f;
+        }
+
         // ------------------------------------------------------------------ names and pivots
 
         /// <summary>Gives each part its Polygon-style name, worked out from where it is on the car.</summary>
@@ -412,12 +726,16 @@ namespace CarExpert.Editor
                         side[i].Name = $"{prefix}_Door_{l}{(i == 0 ? "F" : "R")}";
             }
 
-            // trunk or tailgate at the back (a tailgate stands upright); a lid at the front is a hood: it stays shut
+            // the hood from the car's own hood model
+            foreach (var lid in parts.Where(p => p.Kind == Kind.Lid && p.CarBounds.center.z > 0f && p.Name.ToLowerInvariant().EndsWith("hood")))
+                lid.Name = $"{prefix}_Bonnet_01";
+
+            // trunk or tailgate at the back (a tailgate stands upright); another lid at the front (front trunk) stays shut
             foreach (var lid in parts.Where(p => p.Kind == Kind.Lid && p.CarBounds.center.z < 0f))
                 lid.Name = lid.Name.ToLowerInvariant().Contains("tailgate") || lid.CarBounds.size.y > 1.5f * lid.CarBounds.size.z
                     ? $"{prefix}_Tailgate" : $"{prefix}_Boot";
 
-            // everything else (front lid, sliding / rear doors, a third door) stays shut, as part of the body
+            // everything else (front trunk, sliding / rear doors, a third door) stays shut, as part of the body
             foreach (var p in parts.Where(p => !p.Name.StartsWith(prefix)))
             {
                 p.Kind = Kind.Other;
@@ -471,8 +789,40 @@ namespace CarExpert.Editor
             p.Main.name = p.Name;
             if (p.Glass != null) Child(t, p.Name + "_Glass", p.Glass, p.GlassMats, collider: true);
             if (p.Lights != null) Child(t, p.Name + "_Lights", p.Lights, p.LightsMats, collider: true);
+            if (p.Name.EndsWith("_Bonnet_01") && !HasInside(p.Main))
+            {
+                p.Inside = Inside(p.Main);
+                // no "Bonnet" in the name: it isn't an outside panel (no wrap, dirt or dents)
+                Child(t, Regex.Replace(p.Name, "_Bonnet_01$", "_LidInside"), p.Inside, p.MainMats, collider: true);
+            }
             // the garage's tools aim with raycasts: wheels need a collider too (doors, hood, trunk and body get theirs later)
             if (p.Kind == Kind.Wheel) t.gameObject.AddComponent<MeshCollider>().sharedMesh = p.Main;
+        }
+
+        /// <summary>Does a hood have an underside of its own, or is it a single sheet that can't be seen from below?</summary>
+        private static bool HasInside(Mesh hood)
+        {
+            var v = hood.vertices;
+            var t = hood.triangles;
+            float up = 0f, down = 0f;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                float y = Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]).y;
+                if (y > 0f) up += y; else down -= y;
+            }
+            return down > up * 0.5f;
+        }
+
+        /// <summary>
+        /// The same sheet facing the other way: the underside of an open hood. It has a collider too (rays go through the
+        /// back of a sheet), so the open hood can be closed from the front.
+        /// </summary>
+        private static Mesh Inside(Mesh hood)
+        {
+            var m = Object.Instantiate(hood);
+            m.normals = hood.normals.Select(n => -n).ToArray();
+            for (int s = 0; s < m.subMeshCount; s++) m.SetTriangles(hood.GetTriangles(s).Reverse().ToArray(), s);
+            return m;
         }
 
         private static void Child(Transform parent, string name, Mesh mesh, Material[] mats, bool collider)
@@ -491,7 +841,7 @@ namespace CarExpert.Editor
             Directory.CreateDirectory(MeshFolder);
             string path = $"{MeshFolder}/{fileName}_Meshes.asset";
             if (AssetDatabase.LoadMainAssetAtPath(path) != null) AssetDatabase.DeleteAsset(path);
-            var meshes = parts.SelectMany(p => new[] { p.Main, p.Glass, p.Lights }).Where(m => m != null).ToList();
+            var meshes = parts.SelectMany(p => new[] { p.Main, p.Glass, p.Lights, p.Inside }).Where(m => m != null).ToList();
             AssetDatabase.CreateAsset(meshes[0], path);
             foreach (var m in meshes.Skip(1)) AssetDatabase.AddObjectToAsset(m, path);
             AssetDatabase.SaveAssets();

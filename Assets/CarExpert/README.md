@@ -100,7 +100,7 @@ with the same features as the Polygon cars. The pack's cars are put together dif
 - renames the parts to the Polygon names (`_Body`, `_Door_LF`, `_Boot`, `_Wheel_fl`, `_SteeringW`...), working out the
   side and front / rear from where each part is (some of the pack's names are wrong);
 - moves the pivots of the side doors (front edge), trunk (top front edge), pickup tailgate (bottom edge) and wheels
-  (middle). There is no opening hood: a lid at the front (the roadster's front trunk) stays shut, and so do sliding,
+  (middle). The roadster's front trunk stays shut, and so do sliding,
   folding and rear doors (vans, ambulance, bus). Parts that stay shut are named `_Body_...`, so they still take paint,
   dirt and wash;
 - marks the faces that show the body colour (in the mesh's UV3), so paint, sanding, rust and vinyl go exactly there,
@@ -109,7 +109,12 @@ with the same features as the Polygon cars. The pack's cars are put together dif
 The custom body colour (**K** in the test bay, `CarBodyColor`) works too: it recolours every texel with the body
 colour in a copy of the car's texture (`Match Body Color`, with the UV of a body face the builder found).
 The changed meshes are saved in `Vehicles/Cars/Meshes/Universal_<Car>_Meshes.asset`; the pack is not changed.
-These cars have no hood and no dashboard dials; the roadster has no door windows.
+The pack's cars have no separate hood. Modern, Sport and Pickup get theirs from our own models in
+`polyperfect/Poly Universal Pack/- Meshes/Cars/with-hood` (`car-modern.fbx`, `car-sport-modern.fbx`, `car-pickup-modern.fbx`):
+the pack's model with the hood separated from the body in Blender. The builder takes only the body and the hood from them and adds
+an underside to the hood. To give another car a hood, put a model named like the car there and build again. Under the
+hood it makes a dark engine bay from the hood's outline and puts the Polygon Sedan's engine in it (so build the Polygon cars
+first), with a radiator and a battery from the Polygon pack. They are only for looks. These cars have no dashboard dials; the roadster has no door windows.
 
 ## Cleaning up trash
 
