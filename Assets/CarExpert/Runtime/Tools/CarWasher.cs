@@ -1,3 +1,4 @@
+using CarExpert.Cleanup;
 using CarExpert.Surface;
 using CarExpert.Washing;
 using UnityEngine;
@@ -11,6 +12,7 @@ namespace CarExpert.Tools
     ///  - Water: rinses foam away and removes dirt; much faster where foam was applied first. Leaves the car wet.
     /// The water rinsed off a dirty car runs onto the floor as a brown puddle (<see cref="WashRunoff"/>);
     /// spraying the floor with water washes that dirty water away (<see cref="DirtyWaterFloor"/>).
+    /// Water also washes the dirt off the walls and floor of an abandoned garage (<see cref="AbandonedGarage"/>).
     /// </summary>
     public class CarWasher : SprayTool
     {
@@ -92,15 +94,17 @@ namespace CarExpert.Tools
                 var runoff = WashRunoff.For(surface);
                 if (runoff != null) runoff.Wash(hit.point, brush, mode == Mode.Water, deltaTime);
             }
-            else if (hit.normal.y > 0.6f && FloorSurface.Resolve(hit, AimOrigin, out var floor))
+            else
             {
+                if (mode == Mode.Water) AbandonedGarage.Wash(hit, brush.RadiusMeters, deltaTime);
+                if (hit.normal.y <= 0.6f || !FloorSurface.Resolve(hit, AimOrigin, out var floor)) return;
                 DirtyWaterFloor.CleanAt(floor, brush.RadiusMeters, mode == Mode.Water, deltaTime);
             }
         }
 
-        // ring on the car, and on dirty water on the floor
+        // ring on the car, on dirty water on the floor and everywhere inside the abandoned garage
         protected override bool ShowsPreviewOn(RaycastHit hit) =>
-            base.ShowsPreviewOn(hit) || PreviewFloor(hit, out _);
+            base.ShowsPreviewOn(hit) || PreviewFloor(hit, out _) || AbandonedGarage.IsWashable(hit);
 
         protected override bool PreviewFloor(RaycastHit hit, out Vector3 centre)
         {
@@ -110,6 +114,16 @@ namespace CarExpert.Tools
             centre = floor.Point;
             return true;
         }
+
+        // foam does nothing on the garage's dirt
+        public override void DrawCenterHud(float cx, float cy)
+        {
+            if (mode != Mode.Foam || !HasAim || !AbandonedGarage.IsDirty(AimHit)) return;
+            _hint ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
+            GUI.Label(new Rect(cx - 300f, cy + 30f, 600f, 30f), $"[{switchModeKey}]  Switch to WATER to wash this", _hint);
+        }
+
+        private GUIStyle _hint;
 
         public override void DrawHud(Rect area)
         {

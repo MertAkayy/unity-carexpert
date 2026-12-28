@@ -136,6 +136,8 @@ namespace CarExpert.Tools
 
             bool hasAim = PlayerAim.Raycast(aimCamera, transform.root, reach, _hits, out var hit);
             var wall = hasAim ? PaintableWall.For(hit.collider, hit.point, hit.normal) : null;
+            _wallDirty = wall != null && Cleanup.AbandonedGarage.IsDirty(hit); // paint doesn't stick to dirt
+            if (_wallDirty) wall = null;
             _aimOnWall = wall != null;
             bool painting = locked && mouse != null && mouse.leftButton.isPressed && wall != null;
 
@@ -401,8 +403,16 @@ namespace CarExpert.Tools
                 $"Roller #{ColorUtility.ToHtmlStringRGB(color)}   Size: {width * 100f:F0} cm   [{colorKey}] colour   [wheel] size   [LMB hold] roll on wall");
         }
 
+        private bool _wallDirty;
+        private GUIStyle _hint;
+
         public override void DrawCenterHud(float cx, float cy)
         {
+            if (_wallDirty)
+            {
+                _hint ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
+                GUI.Label(new Rect(cx - 300f, cy + 30f, 600f, 30f), "Too dirty to paint: wash the wall first", _hint);
+            }
             if (!_aimOnWall) return;
             var prev = GUI.color;
             GUI.color = new Color(color.r, color.g, color.b, 0.9f);

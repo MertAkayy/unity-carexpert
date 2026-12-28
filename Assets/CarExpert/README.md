@@ -53,6 +53,7 @@ on the older scripts in `Assets/Scripts`.
 | `Tools/OrbitalSander`, `Repair/RustRepairSpot`, `Resources/CarExpertRustRepair.shader` | Rust repair: sand → bare metal → paint. |
 | `Customization/CarFilms`, `Tools/VinylWrapTool`, `HeatGun`, `WindowTintTool`, `ExtraToolsBootstrap` | Vinyl wrap films (with air bubbles), heat gun, window tint. |
 | `Dents/CarDents`, `Tools/DentPullerTool`, `Resources/CarExpertDent.shader` | Dents in the panels and the suction cup that pulls them out. |
+| `Cleanup/AbandonedGarage`, `RoomGrime` + `Resources/CarExpertGrime.shader` | Dirty, messy garage at the start of Play, with a checklist. |
 | `Placement/GarageArea`, `PlaceableItem`, `PlayerPlacer` + `Resources/CarExpertPlacementGhost.shader` | Moving garage props inside the garage with a green / red fit preview. |
 | `Driving/*` | Test drive: `VehicleDriveController` (WheelCollider physics, automatic P/R/N/D), `VehicleDriveInput`, `SteeringWheelAnimator`, `DashboardGauges`, `DriverCamera`, `TestDriveHud`, `TestDriveSession` / `TestDriveLauncher` (garage ↔ test drive). |
 
@@ -148,7 +149,8 @@ The furniture and other loose props in the garage can be moved around inside it.
    Save the scene.
 3. In Play mode, aim at a prop and press **E**. It goes where you aim, standing on the floor or the surface you aim at
    (aim at a wall and it stands against it), tinted **green** if it fits there and **red** if it touches something or
-   would leave the garage. **E** or left click puts it down (only when green), mouse wheel turns it 15°, **R** /
+   would leave the garage. It is turned straight along the garage's walls when picked up, however crooked it stood.
+   **E** or left click puts it down (only when green), mouse wheel turns it 15°, **R** /
    **Shift+R** 90°, right click or **Q** puts it back where it was. Everything standing on it moves with it: the articles on a shelf unit's shelves, the
    tools on a workbench, a PC on a desk, trash bags and boxes too (and things standing on those).
    If it doesn't fit right where you aim, it slides to the nearest free place close by (a little to a side, or further
@@ -157,6 +159,26 @@ The furniture and other loose props in the garage can be moved around inside it.
 If a prop that is already in the garage sticks out of the Garage Area, the area grows over it when Play starts (the
 Console says so), so it can always be put back where it was; make the area fit the garage to fix it for good.
 Baked lighting and shadows don't move with a prop. Trash bags and boxes keep their own pick up / throw rules.
+
+## Abandoned garage (dirty, messy start)
+
+Play starts in an abandoned garage: filthy walls, floor and ceiling, props lying around, trash bags and boxes everywhere.
+A checklist at the top left shows what is left:
+- **Wash the floor / walls:** washer (**3**) in **WATER** mode (**Q**). Foam does nothing here. Mouse wheel = bigger jet.
+  Small leftover spots fade away by themselves; bigger dirty patches stay until they are washed. The ceiling doesn't count; it becomes clean when the whole list is done.
+- **Put things in place:** **E** picks a prop up, and one that fell over stands up again. It counts wherever you put it down.
+- **Trash into the skip:** only the trash that was added inside the garage counts.
+
+The paint roller doesn't paint a dirty wall: wash it first.
+
+**Setup:** with a *Garage Area* and movable props in the scene, use **Tools > CarExpert > Garage > Start With Abandoned Garage**
+and save the scene. It adds `AbandonedGarage` to the Garage Area. Untick that component to start tidy.
+- The mess is made when Play starts, a different one every time (**Seed** = always the same one). The scene itself keeps its
+  tidy layout, so place the props where they belong. Trash is copied from the trash items already in the scene.
+- Furniture stays near its place; if there is no room to push it about it stays where it is. Tool boards on a wall stay too.
+- **Building** empty = the big pieces with colliders in the Garage Area get dirty. Only what can be seen from inside does.
+- `Cleanup/RoomGrime` keeps the dirt in a 3D grid in front of the surfaces, `Resources/CarExpertGrime.shader` draws it over
+  the building's own materials (they are not changed).
 
 ## UV paint inspection
 

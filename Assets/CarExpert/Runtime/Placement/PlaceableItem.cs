@@ -28,6 +28,22 @@ namespace CarExpert.Placement
         public Renderer[] Renderers => _renderers;
         public bool IsMoving => _moving;
 
+        /// <summary>Lies around (see <see cref="Cleanup.AbandonedGarage"/>) until the player puts it somewhere.</summary>
+        public bool IsMessy { get; private set; }
+        /// <summary>It fell over: picking it up stands it up again (<see cref="Upright"/>).</summary>
+        public bool IsTipped { get; private set; }
+        public Quaternion Upright { get; private set; }
+
+        public void MarkMessy(Quaternion upright, bool tipped)
+        {
+            IsMessy = true;
+            IsTipped = tipped;
+            Upright = upright;
+        }
+
+        /// <summary>The player put it down somewhere.</summary>
+        public void MarkPlaced() => IsMessy = IsTipped = false;
+
         public override string GetPrompt() => $"Move {DisplayName}";
 
         public override bool CanInteract => base.CanInteract && !_moving;
