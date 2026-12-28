@@ -84,6 +84,21 @@ namespace CarExpert.Placement
             }
         }
 
+        /// <summary>How the garage at a point is turned (degrees around the vertical), so props can be lined up with its walls.</summary>
+        public static float YawAt(Vector3 world)
+        {
+            foreach (var area in All)
+                if (area.Contains(world, NearMargin)) return area.transform.eulerAngles.y;
+            return All.Count > 0 ? All[0].transform.eulerAngles.y : 0f;
+        }
+
+        /// <summary>The areas around this room reach up to its walls, so props can stand right against them.</summary>
+        public static void CoverRoom(Bounds room)
+        {
+            foreach (var area in All)
+                if (area.Contains(room.center, NearMargin)) area.Cover(room);
+        }
+
         /// <summary>Grows the box (keeping its turn) so it covers <paramref name="world"/>. True if it grew.</summary>
         private bool Cover(Bounds world)
         {

@@ -30,6 +30,7 @@ namespace CarExpert.Placement
         private const float FlatSurface = 0.7f;
         /// <summary>The fit test box is this much smaller on each side, and lifted this much off the surface it rests on.</summary>
         private const float Skin = 0.02f;
+        private const float WallGap = 0.003f; // metres between a wall and what stands against it
 
         /// <summary>The player who is moving something right now (null if nobody).</summary>
         public static PlayerPlacer Active { get; private set; }
@@ -98,7 +99,9 @@ namespace CarExpert.Placement
 
             _moved.Clear();
             Add(item.transform, item, null);
-            for (int i = 0; i < _moved.Count; i++) AddPassengers(_moved[i]);
+            // (nothing stands on something that fell over)
+            if (!item.IsTipped)
+                for (int i = 0; i < _moved.Count; i++) AddPassengers(_moved[i]);
             if (_moved.Count > 1)
                 Debug.Log($"[CarExpert] Moving {item.DisplayName} with what stands on it: " +
                           string.Join(", ", _moved.GetRange(1, _moved.Count - 1).ConvertAll(m => m.T.name)), item);
@@ -110,10 +113,30 @@ namespace CarExpert.Placement
                 AddGhosts(m);
             }
 
-            _yaw = 0f;
+            _yaw = Straighten(item.IsTipped ? item.Upright : item.transform.rotation, GarageArea.YawAt(item.transform.position));
             _hasPose = false;
             _beginFrame = Time.frameCount;
             Active = this;
+        }
+
+        /// <summary>
+        /// The smallest turn that puts something straight along the garage's walls. However crooked it stood, it starts
+        /// straight and the turning steps count from there, so it can always stand flush against a wall.
+        /// </summary>
+        private static float Straighten(Quaternion rotation, float garageYaw)
+        {
+            // which way it faces: the one of its own axes that lies flattest (models can be imported lying down)
+            Vector3 flattest = Vector3.forward;
+            float least = float.MaxValue;
+            foreach (var axis in new[] { Vector3.forward, Vector3.right, Vector3.up })
+            {
+                var a = rotation * axis;
+                if (Mathf.Abs(a.y) >= least - 0.001f) continue;
+                least = Mathf.Abs(a.y);
+                flattest = a;
+            }
+            float facing = Mathf.Atan2(flattest.x, flattest.z) * Mathf.Rad2Deg - garageYaw;
+            return Mathf.Round(facing / 90f) * 90f - facing;
         }
 
         /// <summary>
@@ -211,6 +234,7 @@ namespace CarExpert.Placement
 
         private void Place()
         {
+            foreach (var m in _moved) if (m.Item != null) m.Item.MarkPlaced();
             End();
         }
 
@@ -280,7 +304,8 @@ namespace CarExpert.Placement
         private void UpdatePose()
         {
             var main = _moved[0];
-            var rot = Quaternion.AngleAxis(_yaw, Vector3.up) * main.StartRot;
+            // something that fell over is put down standing up
+            var rot = Quaternion.AngleAxis(_yaw, Vector3.up) * (main.Item.IsTipped ? main.Item.Upright : main.StartRot);
             var scale = main.Item.transform.lossyScale;
             var lb = main.Item.LocalBounds;
 
@@ -407,7 +432,7 @@ namespace CarExpert.Placement
 
             // a wall or the side of something: stand it against it, on what's below
             var n = new Vector3(hit.normal.x, 0f, hit.normal.z).normalized;
-            float away = Mathf.Abs(n.x) * size.x * 0.5f + Mathf.Abs(n.z) * size.z * 0.5f + Skin;
+            float away = Mathf.Abs(n.x) * size.x * 0.5f + Mathf.Abs(n.z) * size.z * 0.5f + WallGap;
             var from = hit.point + n * away + Vector3.up * 0.05f;
             if (Raycast(new Ray(from, Vector3.down), 4f, out var down) && down.normal.y >= FlatSurface)
             {

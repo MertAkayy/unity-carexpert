@@ -19,7 +19,8 @@ namespace CarExpert.Editor
     ///    garage building, if one is selected);
     ///  - Tools > CarExpert > Garage > Make Garage Props Movable...: lists the loose props inside the garage area,
     ///    tick the ones to make movable (adds <see cref="PlaceableItem"/>, colliders shaped like the visible meshes so
-    ///    shelves can hold things, and unticks Static).
+    ///    shelves can hold things, and unticks Static);
+    ///  - Tools > CarExpert > Garage > Start With Abandoned Garage: Play starts dirty and messy (<see cref="AbandonedGarage"/>).
     /// </summary>
     public static class GarageTools
     {
@@ -61,6 +62,27 @@ namespace CarExpert.Editor
 
         [MenuItem("Tools/CarExpert/Garage/Make Garage Props Movable...", false, 1)]
         private static void OpenWindow() => GaragePropsWindow.Open();
+
+        [MenuItem("Tools/CarExpert/Garage/Start With Abandoned Garage", false, 20)]
+        private static void AddAbandonedGarage()
+        {
+            var area = Object.FindFirstObjectByType<GarageArea>();
+            if (area == null)
+            {
+                EditorUtility.DisplayDialog("CarExpert", "There is no Garage Area in the scene yet. Select the garage building and use " +
+                                                         "Tools > CarExpert > Garage > Add Garage Area first.", "OK");
+                return;
+            }
+            var garage = Object.FindFirstObjectByType<AbandonedGarage>(FindObjectsInactive.Include);
+            if (garage == null)
+            {
+                garage = Undo.AddComponent<AbandonedGarage>(area.gameObject);
+                EditorSceneManager.MarkSceneDirty(area.gameObject.scene);
+                Debug.Log("[CarExpert] The garage starts dirty and messy when you press Play. Save the scene to keep it; " +
+                          "untick Abandoned Garage on the Garage Area to start tidy.", garage);
+            }
+            Selection.activeGameObject = garage.gameObject;
+        }
 
         private static bool RendererBounds(IEnumerable<GameObject> objects, out Bounds bounds)
         {
