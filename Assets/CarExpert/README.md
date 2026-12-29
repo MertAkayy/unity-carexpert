@@ -180,6 +180,44 @@ and save the scene. It adds `AbandonedGarage` to the Garage Area. Untick that co
 - `Cleanup/RoomGrime` keeps the dirt in a 3D grid in front of the surfaces, `Resources/CarExpertGrime.shader` draws it over
   the building's own materials (they are not changed).
 
+## Town life (people and traffic)
+
+`TownLife` puts random people on the sidewalks and random vehicles on the roads each time the game starts. In the
+BobTown scene it is the object **Town Life**: set how many (`People Count`, `Vehicle Count`) and which prefabs there.
+
+- **People** walk to random places over the sidewalks, look before they cross at a crossing, step aside for each other
+  and look at the player when close. Any humanoid character works; no animation files are needed (`PersonPose` moves
+  the bones).
+- **Vehicles** drive on the right, take a random road at each junction (one vehicle at a time, first come, first served)
+  and brake for vehicles, people, the player and things on the road. Any vehicle works whose wheels are separate
+  objects with "wheel" in the name. Long ones (over 6.4 m) stay on roads that form a loop.
+- **Drivers** sit behind the steering wheel of the model (an object with `SteeringW` or `Steering_Wheel` in its name; without
+  one the vehicle drives empty). They hold and turn the wheel and look at the player when close. `Drivers` on *Town Life* is
+  who can drive. Windows (objects with `Glass` in their name) get clearer glass while playing, so you can see them.
+- **Roads**: the `RoadNode` objects below *Town Life > Roads* are the junctions, bends and road ends (yellow in the Scene
+  view). Move them, or add one and link it, to change where vehicles drive. A road end needs about 5 m of road around it.
+- **Sidewalks**: after changing sidewalks, or things on them, run **Tools > CarExpert > Town > Scan Sidewalks** and save.
+  It uses objects with `Sidewalk` and `Road_Crossing` in their name. Select *Town Life* to see the result.
+
+### Border
+
+*Town Border* is an invisible wall at the foot of the mountains, so the player can't climb out and see the empty side. Walking
+against it shows one of its `Lines`. After moving mountains, run **Tools > CarExpert > Town > Make Border** and save: it looks
+outwards from the roads for objects with `Mountain` in their name. Select it to see the wall in red.
+
+### Shops
+
+A `Shop` has a cashier and real customers. Some of the walking people go in, take something from a shelf, queue, put it on
+the counter, wait for the beep and leave with it in their hand. `Shopping` on *Town Life* sets how often people go.
+
+- **Places** are empty child objects: *Door* (on the sidewalk), *Cashier Place*, *Till* (on the counter), *Queue* (the
+  first one is at the counter; there are never more customers than queue places) and one place in front of each shelf. The
+  blue arrow of a place points where the person looks.
+- **Cashier** is any humanoid character, **Goods** are the things people buy. Don't put the cashier's character in the
+  people of *Town Life* too, or you meet a twin.
+- After moving shelves or places, run **Tools > CarExpert > Town > Scan Shops** and save. `Area` is the box that is scanned:
+  it must hold the shop and the way to the *Door*.
+
 ## UV paint inspection
 
 Turn the UV flashlight on with **F** and sweep it over the car. Repaired paint fluoresces
