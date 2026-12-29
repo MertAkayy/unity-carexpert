@@ -1,0 +1,137 @@
+using System.Collections.Generic;
+using CarExpert.Town;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace CarExpert.Editor
+{
+    /// <summary>Tools > CarExpert > Town: finds the sidewalks and crossings people can walk on.</summary>
+    public static class TownTools
+    {
+        [MenuItem("Tools/CarExpert/Town/Scan Sidewalks")]
+        public static void ScanSidewalks()
+        {
+            var life = Object.FindFirstObjectByType<TownLife>();
+            if (life == null) { Debug.LogWarning("[CarExpert] No Town Life in this scene."); return; }
+            var map = life.GetComponentInChildren<WalkMap>();
+            if (map == null) map = Undo.AddComponent<WalkMap>(life.gameObject);
+            Undo.RecordObject(map, "Scan Sidewalks");
+            Physics.SyncTransforms();
+
+            var sidewalks = new List<Bounds>();
+            var crossings = new List<Bounds>();
+            var pieces = new List<MeshRenderer>();
+            var area = new Bounds();
+            foreach (var r in Object.FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None))
+            {
+                bool crossing = r.name.Contains("Road_Crossing"), sidewalk = r.name.Contains("Sidewalk");
+                if (!crossing && !sidewalk) continue;
+                if (sidewalks.Count + crossings.Count == 0) area = r.bounds; else area.Encapsulate(r.bounds);
+                (crossing ? crossings : sidewalks).Add(r.bounds);
+                if (sidewalk) pieces.Add(r);
+            }
+            if (sidewalks.Count == 0) { Debug.LogWarning("[CarExpert] No sidewalks found (objects with 'Sidewalk' in their name)."); return; }
+
+            int w = Mathf.CeilToInt(area.size.x / WalkMap.Cell), d = Mathf.CeilToInt(area.size.z / WalkMap.Cell);
+            var corner = new Vector3(area.min.x, 0f, area.min.z);
+            var cells = new byte[w * d];
+            void Fill(List<Bounds> tiles, byte kind)
+            {
+                foreach (var b in tiles)
+                    for (float z = b.min.z + WalkMap.Cell * 0.5f; z < b.max.z; z += WalkMap.Cell)
+                    for (float x = b.min.x + WalkMap.Cell * 0.5f; x < b.max.x; x += WalkMap.Cell)
+                    {
+                        int i = Mathf.FloorToInt((z - corner.z) / WalkMap.Cell) * w + Mathf.FloorToInt((x - corner.x) / WalkMap.Cell);
+                        if (i >= 0 && i < cells.Length) cells[i] = kind;
+                    }
+            }
+            Fill(sidewalks, WalkMap.Sidewalk);
+            FindGrass(pieces, cells, w, corner);
+            Fill(crossings, WalkMap.Crossing);
+
+            int free = 0;
+            for (int i = 0; i < cells.Length; i++)
+            {
+                if (cells[i] == WalkMap.Blocked) continue;
+                var p = corner + new Vector3((i % w + 0.5f) * WalkMap.Cell, 0f, (i / w + 0.5f) * WalkMap.Cell);
+                // the round corner of a sidewalk piece can be road
+                bool road = cells[i] != WalkMap.Crossing && Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, out var hit, 0.6f) &&
+                            hit.collider.name.Contains("_Road_") && !hit.collider.name.Contains("Crossing");
+                if (road || Blocked(p)) { cells[i] = WalkMap.Blocked; continue; }
+                free++;
+            }
+            map.Store(cells, w, d, corner);
+            EditorUtility.SetDirty(map);
+            EditorSceneManager.MarkSceneDirty(map.gameObject.scene);
+            Debug.Log($"[CarExpert] Sidewalks scanned: {free * WalkMap.Cell * WalkMap.Cell:F0} square metres to walk on ({sidewalks.Count} sidewalk and {crossings.Count} crossing pieces).", map);
+        }
+
+        /// <summary>Sidewalk pieces can have a grass strip in the same mesh: people keep to the paving. Told apart by the colour in the texture.</summary>
+        private static void FindGrass(List<MeshRenderer> pieces, byte[] cells, int w, Vector3 corner)
+        {
+            var colours = new Dictionary<Texture, Texture2D>();
+            var top = new Dictionary<int, float>(); // the highest triangle over a cell is the one you see
+            foreach (var r in pieces)
+            {
+                if (!r.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh == null) continue;
+                var mesh = filter.sharedMesh;
+                var points = mesh.vertices;
+                var uv = mesh.uv;
+                if (uv.Length != points.Length) continue;
+                for (int i = 0; i < points.Length; i++) points[i] = r.transform.TransformPoint(points[i]);
+                for (int part = 0; part < mesh.subMeshCount; part++)
+                {
+                    var material = r.sharedMaterials[Mathf.Min(part, r.sharedMaterials.Length - 1)];
+                    var texture = material != null ? material.mainTexture : null;
+                    if (texture == null) continue;
+                    if (!colours.TryGetValue(texture, out var picture)) colours[texture] = picture = Readable(texture);
+                    var t = mesh.GetTriangles(part);
+                    for (int i = 0; i < t.Length; i += 3)
+                    {
+                        Vector3 a = points[t[i]], b = points[t[i + 1]], c = points[t[i + 2]];
+                        float area = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+                        if (Mathf.Abs(area) < 1e-4f) continue;
+                        Vector2 middle = (uv[t[i]] + uv[t[i + 1]] + uv[t[i + 2]]) / 3f;
+                        var colour = picture.GetPixelBilinear(middle.x, middle.y);
+                        bool grass = colour.g > colour.r * 1.12f && colour.g > colour.b * 1.12f;
+                        int x0 = Mathf.FloorToInt((Mathf.Min(a.x, b.x, c.x) - corner.x) / WalkMap.Cell), x1 = Mathf.FloorToInt((Mathf.Max(a.x, b.x, c.x) - corner.x) / WalkMap.Cell);
+                        int z0 = Mathf.FloorToInt((Mathf.Min(a.z, b.z, c.z) - corner.z) / WalkMap.Cell), z1 = Mathf.FloorToInt((Mathf.Max(a.z, b.z, c.z) - corner.z) / WalkMap.Cell);
+                        for (int z = z0; z <= z1; z++)
+                        for (int x = x0; x <= x1; x++)
+                        {
+                            float px = corner.x + (x + 0.5f) * WalkMap.Cell, pz = corner.z + (z + 0.5f) * WalkMap.Cell;
+                            float u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / area;
+                            float v = ((b.x - a.x) * (pz - a.z) - (px - a.x) * (b.z - a.z)) / area;
+                            int cell = z * w + x;
+                            if (u < 0f || v < 0f || u + v > 1f || x < 0 || x >= w || cell < 0 || cell >= cells.Length || cells[cell] == WalkMap.Blocked) continue;
+                            float y = a.y + u * (b.y - a.y) + v * (c.y - a.y);
+                            if (top.TryGetValue(cell, out float high) && high > y) continue;
+                            top[cell] = y;
+                            cells[cell] = grass ? WalkMap.Grass : WalkMap.Sidewalk;
+                        }
+                    }
+                }
+            }
+            foreach (var picture in colours.Values) Object.DestroyImmediate(picture);
+        }
+
+        private static Texture2D Readable(Texture texture)
+        {
+            var target = RenderTexture.GetTemporary(texture.width, texture.height, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(texture, target);
+            var before = RenderTexture.active;
+            RenderTexture.active = target;
+            var copy = new Texture2D(texture.width, texture.height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(0, 0, texture.width, texture.height), 0, 0);
+            copy.Apply();
+            RenderTexture.active = before;
+            RenderTexture.ReleaseTemporary(target);
+            return copy;
+        }
+
+        /// <summary>Something stands here (a lamp, a tree, a fence).</summary>
+        private static bool Blocked(Vector3 p) =>
+            Physics.CheckCapsule(p + Vector3.up * 0.65f, p + Vector3.up * 1.5f, 0.3f, ~0, QueryTriggerInteraction.Ignore);
+    }
+}
