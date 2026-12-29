@@ -20,9 +20,15 @@ namespace CarExpert.Town
         private readonly Bone[] _thigh = new Bone[2], _shin = new Bone[2], _foot = new Bone[2], _arm = new Bone[2], _forearm = new Bone[2], _hand = new Bone[2];
         private readonly float _footRest, _leg;
         private readonly float _armSwing, _bounce;
-        private float _phase, _stride, _look;
+        private float _phase, _stride, _look, _reach, _carry;
 
         public bool IsValid { get; }
+        /// <summary>1 = the right arm reaches out to the front.</summary>
+        public float Reach { get; set; }
+        /// <summary>1 = the right forearm is held up, with something in the hand.</summary>
+        public float Carry { get; set; }
+        /// <summary>The palm of the right hand.</summary>
+        public Vector3 Palm => _hand[1].T == null ? _root.position + _root.up : _hand[1].T.position + (_hand[1].T.position - _forearm[1].T.position).normalized * 0.08f;
 
         public PersonPose(Animator animator)
         {
@@ -71,6 +77,8 @@ namespace CarExpert.Town
             const float swing = 26f;
             _stride = Mathf.MoveTowards(_stride, Mathf.Clamp01(speed / 0.8f), deltaTime * 4f);
             _look = Mathf.Lerp(_look, lookAt, 1f - Mathf.Exp(-5f * deltaTime));
+            _reach = Mathf.MoveTowards(_reach, Reach, deltaTime * 2.5f);
+            _carry = Mathf.MoveTowards(_carry, Carry, deltaTime * 3f);
             float scale = Mathf.Max(0.01f, _root.lossyScale.y);
             _phase = Mathf.Repeat(_phase + distance / (4f * _leg * scale * Mathf.Sin(swing * Mathf.Deg2Rad)) * Mathf.PI * 2f, Mathf.PI * 2f);
 
@@ -86,9 +94,17 @@ namespace CarExpert.Town
 
                 float side = i == 0 ? 1f : -1f, arm = _armSwing * s * _stride;      // against the leg on the same side
                 var down = Quaternion.Euler(0f, 0f, side * (76f + breath));
-                Set(_arm[i], Quaternion.Euler(arm, 0f, 0f) * down);
-                Set(_forearm[i], Quaternion.Euler(arm - 14f - 12f * _stride * Mathf.Max(0f, -s), 0f, 0f) * down);
-                Set(_hand[i], Quaternion.Euler(arm - 16f, 0f, 0f) * down);
+                float upper = arm, lower = arm - 14f - 12f * _stride * Mathf.Max(0f, -s), hand = arm - 16f;
+                if (i == 1)
+                {
+                    float carry = Mathf.SmoothStep(0f, 1f, _carry), reach = Mathf.SmoothStep(0f, 1f, _reach);
+                    upper = Mathf.Lerp(Mathf.Lerp(upper, -8f, carry), -58f, reach);
+                    lower = Mathf.Lerp(Mathf.Lerp(lower, -78f, carry), -76f, reach);
+                    hand = Mathf.Lerp(Mathf.Lerp(hand, -80f, carry), -78f, reach);
+                }
+                Set(_arm[i], Quaternion.Euler(upper, 0f, 0f) * down);
+                Set(_forearm[i], Quaternion.Euler(lower, 0f, 0f) * down);
+                Set(_hand[i], Quaternion.Euler(hand, 0f, 0f) * down);
             }
             Set(_spine, Quaternion.Euler(2f * _stride + breath * 0.4f, 5f * Mathf.Sin(_phase) * _stride, 0f));
             Set(_head, Quaternion.Euler(0f, _look, 0f));

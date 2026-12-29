@@ -14,6 +14,9 @@ namespace CarExpert.Town
         [SerializeField] private GameObject[] people = new GameObject[0];
         [SerializeField, Range(0, 60)] private int peopleCount = 18;
 
+        [Tooltip("How often somebody who chooses where to go next goes to a shop.")]
+        [SerializeField, Range(0f, 1f)] private float shopping = 0.45f;
+
         [Header("Vehicles")]
         [SerializeField] private GameObject[] vehicles = new GameObject[0];
         [SerializeField, Range(0, 30)] private int vehicleCount = 12;
@@ -22,6 +25,7 @@ namespace CarExpert.Town
 
         private readonly List<TownWalker> _walkers = new();
         private readonly List<TownVehicle> _cars = new();
+        private readonly List<Shop> _shops = new();
         private readonly List<Vector3> _around = new();
         private static readonly RaycastHit[] Ground = new RaycastHit[12];
         private Transform _player;
@@ -31,6 +35,7 @@ namespace CarExpert.Town
         public float LaneOffset => laneOffset;
         public IReadOnlyList<TownWalker> Walkers => _walkers;
         public IReadOnlyList<TownVehicle> Vehicles => _cars;
+        public IReadOnlyList<Shop> Shops => _shops;
         public Vector3 PlayerPosition => _player != null ? _player.position : new Vector3(0f, -1000f, 0f);
 
         public GameObject[] PeoplePrefabs { get => people; set => people = value; }
@@ -43,6 +48,11 @@ namespace CarExpert.Town
             Walks = GetComponentInChildren<WalkMap>();
             Physics.SyncTransforms();
             AddVehicles();
+            foreach (var shop in FindObjectsByType<Shop>(FindObjectsSortMode.None))
+            {
+                shop.Open(this);
+                if (shop.IsOpen) _shops.Add(shop);
+            }
             AddPeople();
         }
 
@@ -66,6 +76,8 @@ namespace CarExpert.Town
                 walker.name = prefab.name;
                 walker.Begin(this, place);
                 _walkers.Add(walker);
+                // somebody is shopping already when the game starts
+                if (i < _shops.Count * 2 && _shops[i % _shops.Count].HasRoom) walker.StartInShop(_shops[i % _shops.Count]);
             }
         }
 
@@ -120,6 +132,14 @@ namespace CarExpert.Town
         }
 
         // ------------------------------------------------------------------ questions people and vehicles ask
+
+        /// <summary>A shop to go to now: not too far, and not full.</summary>
+        public Shop ChooseShop(Vector3 from)
+        {
+            if (_shops.Count == 0 || Random.value > shopping) return null;
+            var shop = _shops[Random.Range(0, _shops.Count)];
+            return shop.HasRoom && (shop.Door - from).sqrMagnitude < 120f * 120f ? shop : null;
+        }
 
         /// <summary>One walker per frame may look for a way.</summary>
         public bool MayPlan()

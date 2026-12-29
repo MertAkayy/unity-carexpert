@@ -10,11 +10,12 @@ namespace CarExpert.Town
     public class WalkMap : MonoBehaviour
     {
         public const byte Blocked = 0, Sidewalk = 1, Crossing = 2, Grass = 3;
-        public const float Cell = 0.5f;
+        public const float TownCell = 0.5f, ShopCell = 0.25f;
 
         [SerializeField, HideInInspector] private byte[] packed; // four cells per byte
         [SerializeField, HideInInspector] private int width, depth;
         [SerializeField, HideInInspector] private Vector3 origin;
+        [SerializeField, HideInInspector] private float cell = TownCell; // metres
 
         private byte[] _cells, _tight;
         private int[] _from, _stamp, _heap, _area;
@@ -25,15 +26,16 @@ namespace CarExpert.Town
         public bool IsReady => _cells != null && _places.Count > 0;
         public int PlaceCount => _places.Count;
 
-        public void Store(byte[] cells, int w, int d, Vector3 corner)
+        public void Store(byte[] cells, int w, int d, Vector3 corner, float size = TownCell)
         {
             packed = new byte[(cells.Length + 3) / 4];
             for (int i = 0; i < cells.Length; i++) packed[i >> 2] |= (byte)(cells[i] << ((i & 3) * 2));
-            width = w; depth = d; origin = corner;
+            width = w; depth = d; origin = corner; cell = size;
             _cells = null;
         }
 
-        public void Prepare()
+        /// <param name="smallest">Pieces with fewer cells lead nowhere and aren't used.</param>
+        public void Prepare(int smallest = 400)
         {
             if (_cells != null || packed == null || width * depth == 0) return;
             int n = width * depth;
@@ -69,17 +71,17 @@ namespace CarExpert.Town
                         if (_area[j] == 0) { _area[j] = area; queue.Add(j); }
                     }
                 }
-                if (queue.Count < 400) continue;
+                if (queue.Count < smallest) continue;
                 foreach (int c in queue) if (_cells[c] == Sidewalk && _tight[c] == 0) _places.Add(c);
             }
         }
 
         private byte At(int x, int z) => x < 0 || z < 0 || x >= width || z >= depth ? Blocked : _cells[z * width + x];
-        private Vector3 Centre(int i) => origin + new Vector3((i % width + 0.5f) * Cell, 0f, (i / width + 0.5f) * Cell);
+        private Vector3 Centre(int i) => origin + new Vector3((i % width + 0.5f) * cell, 0f, (i / width + 0.5f) * cell);
 
         private int CellOf(Vector3 p)
         {
-            int x = Mathf.FloorToInt((p.x - origin.x) / Cell), z = Mathf.FloorToInt((p.z - origin.z) / Cell);
+            int x = Mathf.FloorToInt((p.x - origin.x) / cell), z = Mathf.FloorToInt((p.z - origin.z) / cell);
             return x < 0 || z < 0 || x >= width || z >= depth ? -1 : z * width + x;
         }
 
@@ -108,7 +110,7 @@ namespace CarExpert.Town
         {
             int i = CellOf(p);
             if (i >= 0 && _cells[i] != Blocked) return i;
-            int cx = Mathf.FloorToInt((p.x - origin.x) / Cell), cz = Mathf.FloorToInt((p.z - origin.z) / Cell);
+            int cx = Mathf.FloorToInt((p.x - origin.x) / cell), cz = Mathf.FloorToInt((p.z - origin.z) / cell);
             for (int r = 1; r < 8; r++)
                 for (int dz = -r; dz <= r; dz++)
                 for (int dx = -r; dx <= r; dx++)
@@ -216,7 +218,7 @@ namespace CarExpert.Town
                 var p = Centre(i);
                 if (cam != null && (p - cam.transform.position).sqrMagnitude > 3600f) continue;
                 Gizmos.color = _cells[i] == Crossing ? new Color(1f, 1f, 1f, 0.6f) : _cells[i] == Grass ? new Color(0.2f, 0.9f, 0.2f, 0.3f) : new Color(1f, 0.6f, 0.1f, 0.5f);
-                Gizmos.DrawCube(p + Vector3.up * 0.1f, new Vector3(Cell * 0.8f, 0.02f, Cell * 0.8f));
+                Gizmos.DrawCube(p + Vector3.up * 0.1f, new Vector3(cell * 0.8f, 0.02f, cell * 0.8f));
             }
         }
     }

@@ -33,16 +33,16 @@ namespace CarExpert.Editor
             }
             if (sidewalks.Count == 0) { Debug.LogWarning("[CarExpert] No sidewalks found (objects with 'Sidewalk' in their name)."); return; }
 
-            int w = Mathf.CeilToInt(area.size.x / WalkMap.Cell), d = Mathf.CeilToInt(area.size.z / WalkMap.Cell);
+            int w = Mathf.CeilToInt(area.size.x / WalkMap.TownCell), d = Mathf.CeilToInt(area.size.z / WalkMap.TownCell);
             var corner = new Vector3(area.min.x, 0f, area.min.z);
             var cells = new byte[w * d];
             void Fill(List<Bounds> tiles, byte kind)
             {
                 foreach (var b in tiles)
-                    for (float z = b.min.z + WalkMap.Cell * 0.5f; z < b.max.z; z += WalkMap.Cell)
-                    for (float x = b.min.x + WalkMap.Cell * 0.5f; x < b.max.x; x += WalkMap.Cell)
+                    for (float z = b.min.z + WalkMap.TownCell * 0.5f; z < b.max.z; z += WalkMap.TownCell)
+                    for (float x = b.min.x + WalkMap.TownCell * 0.5f; x < b.max.x; x += WalkMap.TownCell)
                     {
-                        int i = Mathf.FloorToInt((z - corner.z) / WalkMap.Cell) * w + Mathf.FloorToInt((x - corner.x) / WalkMap.Cell);
+                        int i = Mathf.FloorToInt((z - corner.z) / WalkMap.TownCell) * w + Mathf.FloorToInt((x - corner.x) / WalkMap.TownCell);
                         if (i >= 0 && i < cells.Length) cells[i] = kind;
                     }
             }
@@ -54,7 +54,7 @@ namespace CarExpert.Editor
             for (int i = 0; i < cells.Length; i++)
             {
                 if (cells[i] == WalkMap.Blocked) continue;
-                var p = corner + new Vector3((i % w + 0.5f) * WalkMap.Cell, 0f, (i / w + 0.5f) * WalkMap.Cell);
+                var p = corner + new Vector3((i % w + 0.5f) * WalkMap.TownCell, 0f, (i / w + 0.5f) * WalkMap.TownCell);
                 // the round corner of a sidewalk piece can be road
                 bool road = cells[i] != WalkMap.Crossing && Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, out var hit, 0.6f) &&
                             hit.collider.name.Contains("_Road_") && !hit.collider.name.Contains("Crossing");
@@ -64,7 +64,38 @@ namespace CarExpert.Editor
             map.Store(cells, w, d, corner);
             EditorUtility.SetDirty(map);
             EditorSceneManager.MarkSceneDirty(map.gameObject.scene);
-            Debug.Log($"[CarExpert] Sidewalks scanned: {free * WalkMap.Cell * WalkMap.Cell:F0} square metres to walk on ({sidewalks.Count} sidewalk and {crossings.Count} crossing pieces).", map);
+            Debug.Log($"[CarExpert] Sidewalks scanned: {free * WalkMap.TownCell * WalkMap.TownCell:F0} square metres to walk on ({sidewalks.Count} sidewalk and {crossings.Count} crossing pieces).", map);
+        }
+
+        /// <summary>Finds the floor people can walk on in every shop, from the shelves to the sidewalk in front of the door.</summary>
+        [MenuItem("Tools/CarExpert/Town/Scan Shops")]
+        public static void ScanShops()
+        {
+            Physics.SyncTransforms();
+            foreach (var shop in Object.FindObjectsByType<Shop>(FindObjectsSortMode.None))
+            {
+                if (!shop.TryGetComponent<WalkMap>(out var map)) map = Undo.AddComponent<WalkMap>(shop.gameObject);
+                Undo.RecordObject(map, "Scan Shops");
+                const float size = WalkMap.ShopCell;
+                var area = shop.Area;
+                int w = Mathf.CeilToInt(area.size.x / size), d = Mathf.CeilToInt(area.size.z / size), free = 0;
+                var cells = new byte[w * d];
+                for (int i = 0; i < cells.Length; i++)
+                {
+                    var p = new Vector3(area.min.x + (i % w + 0.5f) * size, shop.Door.y, area.min.z + (i / w + 0.5f) * size);
+                    // the floor, not the top of a box or of a counter
+                    if (!Physics.Raycast(p + Vector3.up * 1f, Vector3.down, out var hit, 1.5f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    if (hit.normal.y < 0.7f || hit.point.y > p.y + 0.4f) continue;
+                    p.y = hit.point.y;
+                    if (Physics.CheckCapsule(p + Vector3.up * 0.5f, p + Vector3.up * 1.5f, 0.22f, ~0, QueryTriggerInteraction.Ignore)) continue;
+                    cells[i] = WalkMap.Sidewalk;
+                    free++;
+                }
+                map.Store(cells, w, d, area.min, size);
+                EditorUtility.SetDirty(map);
+                EditorSceneManager.MarkSceneDirty(shop.gameObject.scene);
+                Debug.Log($"[CarExpert] {shop.name} scanned: {free * size * size:F0} square metres to walk on.", shop);
+            }
         }
 
         /// <summary>Sidewalk pieces can have a grass strip in the same mesh: people keep to the paving. Told apart by the colour in the texture.</summary>
@@ -95,12 +126,12 @@ namespace CarExpert.Editor
                         Vector2 middle = (uv[t[i]] + uv[t[i + 1]] + uv[t[i + 2]]) / 3f;
                         var colour = picture.GetPixelBilinear(middle.x, middle.y);
                         bool grass = colour.g > colour.r * 1.12f && colour.g > colour.b * 1.12f;
-                        int x0 = Mathf.FloorToInt((Mathf.Min(a.x, b.x, c.x) - corner.x) / WalkMap.Cell), x1 = Mathf.FloorToInt((Mathf.Max(a.x, b.x, c.x) - corner.x) / WalkMap.Cell);
-                        int z0 = Mathf.FloorToInt((Mathf.Min(a.z, b.z, c.z) - corner.z) / WalkMap.Cell), z1 = Mathf.FloorToInt((Mathf.Max(a.z, b.z, c.z) - corner.z) / WalkMap.Cell);
+                        int x0 = Mathf.FloorToInt((Mathf.Min(a.x, b.x, c.x) - corner.x) / WalkMap.TownCell), x1 = Mathf.FloorToInt((Mathf.Max(a.x, b.x, c.x) - corner.x) / WalkMap.TownCell);
+                        int z0 = Mathf.FloorToInt((Mathf.Min(a.z, b.z, c.z) - corner.z) / WalkMap.TownCell), z1 = Mathf.FloorToInt((Mathf.Max(a.z, b.z, c.z) - corner.z) / WalkMap.TownCell);
                         for (int z = z0; z <= z1; z++)
                         for (int x = x0; x <= x1; x++)
                         {
-                            float px = corner.x + (x + 0.5f) * WalkMap.Cell, pz = corner.z + (z + 0.5f) * WalkMap.Cell;
+                            float px = corner.x + (x + 0.5f) * WalkMap.TownCell, pz = corner.z + (z + 0.5f) * WalkMap.TownCell;
                             float u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / area;
                             float v = ((b.x - a.x) * (pz - a.z) - (px - a.x) * (b.z - a.z)) / area;
                             int cell = z * w + x;

@@ -196,6 +196,19 @@ BobTown scene it is the object **Town Life**: set how many (`People Count`, `Veh
 - **Sidewalks**: after changing sidewalks, or things on them, run **Tools > CarExpert > Town > Scan Sidewalks** and save.
   It uses objects with `Sidewalk` and `Road_Crossing` in their name. Select *Town Life* to see the result.
 
+### Shops
+
+A `Shop` has a cashier and real customers. Some of the walking people go in, take something from a shelf, queue, put it on
+the counter, wait for the beep and leave with it in their hand. `Shopping` on *Town Life* sets how often people go.
+
+- **Places** are empty child objects: *Door* (on the sidewalk), *Cashier Place*, *Till* (on the counter), *Queue* (the
+  first one is at the counter; there are never more customers than queue places) and one place in front of each shelf. The
+  blue arrow of a place points where the person looks.
+- **Cashier** is any humanoid character, **Goods** are the things people buy. Don't put the cashier's character in the
+  people of *Town Life* too, or you meet a twin.
+- After moving shelves or places, run **Tools > CarExpert > Town > Scan Shops** and save. `Area` is the box that is scanned:
+  it must hold the shop and the way to the *Door*.
+
 ## UV paint inspection
 
 Turn the UV flashlight on with **F** and sweep it over the car. Repaired paint fluoresces
