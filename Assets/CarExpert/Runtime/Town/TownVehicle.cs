@@ -48,6 +48,9 @@ namespace CarExpert.Town
         private float _frontAxle, _rearAxle, _front, _rear, _middle;
 
         public float Speed => _speed;
+        /// <summary>Degrees the front wheels are turned (to the right is plus).</summary>
+        public float Steering => _steer;
+        public TownDriver Driver { get; private set; }
         public float HalfWidth { get; private set; }
         public float HalfLength { get; private set; }
         public Vector3 Centre => transform.position + transform.forward * _middle;
@@ -108,6 +111,67 @@ namespace CarExpert.Town
             _own.Add(box);
             _body = gameObject.AddComponent<Rigidbody>();
             _body.isKinematic = true;
+        }
+
+        /// <summary>Puts a person at the wheel. Call after <see cref="Measure"/> and before <see cref="Begin"/>.</summary>
+        public void AddDriver(GameObject person)
+        {
+            Driver = TownDriver.Seat(_town, this, person, RoofAtSeat());
+            if (Driver != null) ClearWindows();
+        }
+
+        private static readonly Dictionary<Material, Material> Clear = new();
+
+        /// <summary>The windows of the models are so shiny that you can't see who is in: use clearer copies of the glass.</summary>
+        private void ClearWindows()
+        {
+            foreach (var r in GetComponentsInChildren<MeshRenderer>())
+            {
+                if (!r.name.Contains("Glass")) continue;
+                var parts = r.sharedMaterials;
+                for (int i = 0; i < parts.Length; i++)
+                {
+                    var glass = parts[i];
+                    if (glass == null || glass.renderQueue < 2900) continue;
+                    if (!Clear.TryGetValue(glass, out var clear) || clear == null)
+                    {
+                        clear = new Material(glass) { name = glass.name + " (clear)" };
+                        foreach (var id in new[] { "_BaseColor", "_Color" })
+                        {
+                            if (!clear.HasProperty(id)) continue;
+                            var c = clear.GetColor(id);
+                            clear.SetColor(id, new Color(c.r * 0.5f, c.g * 0.5f, c.b * 0.5f, 0.05f));
+                        }
+                        foreach (var id in new[] { "_Smoothness", "_Glossiness" }) if (clear.HasProperty(id)) clear.SetFloat(id, 0.2f);
+                        if (clear.HasProperty("_Metallic")) clear.SetFloat("_Metallic", 0f);
+                        if (clear.HasProperty("_EnvironmentReflections")) clear.SetFloat("_EnvironmentReflections", 0f);
+                        clear.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF"); // the sky in the glass hides the driver
+                        Clear[glass] = clear;
+                    }
+                    parts[i] = clear;
+                }
+                r.sharedMaterials = parts;
+            }
+        }
+
+        /// <summary>Height of the roof over the driver, from the parts of the model; high when there is no roof.</summary>
+        private float RoofAtSeat()
+        {
+            Transform wheel = null;
+            foreach (var t in GetComponentsInChildren<Transform>()) if (TownDriver.IsSteeringWheel(t)) { wheel = t; break; }
+            if (wheel == null) return 10f;
+            var ray = new Ray(wheel.position - transform.forward * 0.55f + Vector3.up * 5f, Vector3.down);
+            float roof = float.MinValue;
+            foreach (var r in GetComponentsInChildren<MeshFilter>())
+            {
+                if (r.sharedMesh == null || !r.TryGetComponent<MeshRenderer>(out var shown) || !shown.enabled || r.transform.IsChildOf(wheel)) continue;
+                var probe = r.gameObject.AddComponent<MeshCollider>();
+                probe.sharedMesh = r.sharedMesh;
+                if (probe.Raycast(ray, out var hit, 10f)) roof = Mathf.Max(roof, hit.point.y);
+                DestroyImmediate(probe);
+            }
+            float over = roof - wheel.position.y;
+            return over < 0.25f ? 10f : roof - transform.position.y; // that was the seat: an open car
         }
 
         /// <summary>Puts the vehicle on the road between two nodes, <paramref name="along"/> metres after the first.</summary>

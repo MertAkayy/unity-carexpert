@@ -67,6 +67,47 @@ namespace CarExpert.Editor
             Debug.Log($"[CarExpert] Sidewalks scanned: {free * WalkMap.TownCell * WalkMap.TownCell:F0} square metres to walk on ({sidewalks.Count} sidewalk and {crossings.Count} crossing pieces).", map);
         }
 
+        /// <summary>
+        /// Puts the invisible wall at the foot of the mountains around the town: looks outwards from the middle of the roads
+        /// in every direction until something with 'Mountain' in its name rises out of the ground.
+        /// </summary>
+        [MenuItem("Tools/CarExpert/Town/Make Border")]
+        public static void MakeBorder()
+        {
+            var nodes = Object.FindObjectsByType<RoadNode>(FindObjectsSortMode.None);
+            if (nodes.Length == 0) { Debug.LogWarning("[CarExpert] No roads in this scene: the border goes around the roads."); return; }
+            var town = new Bounds(nodes[0].Position, Vector3.zero);
+            foreach (var n in nodes) town.Encapsulate(n.Position);
+            Physics.SyncTransforms();
+
+            const int directions = 90;
+            var corners = new List<Vector3>();
+            int open = 0;
+            for (int i = 0; i < directions; i++)
+            {
+                var dir = Quaternion.Euler(0f, i * 360f / directions, 0f) * Vector3.forward;
+                float found = -1f;
+                for (float d = 20f; d < 250f && found < 0f; d += 0.5f)
+                    foreach (var hit in Physics.RaycastAll(town.center + dir * d + Vector3.up * 100f, Vector3.down, 100f - 1.2f - town.center.y, ~0, QueryTriggerInteraction.Ignore))
+                        if (hit.collider.name.Contains("Mountain")) { found = d; break; }
+                if (found < 0f) { open++; continue; }
+                corners.Add(town.center + dir * found);
+            }
+            if (corners.Count < 8) { Debug.LogWarning("[CarExpert] No ring of mountains found around the roads (objects with 'Mountain' in their name)."); return; }
+            var border = Object.FindFirstObjectByType<TownBorder>();
+            if (border == null)
+            {
+                var go = new GameObject("Town Border");
+                Undo.RegisterCreatedObjectUndo(go, "Make Border");
+                border = go.AddComponent<TownBorder>();
+            }
+            Undo.RecordObject(border, "Make Border");
+            border.Corners = corners.ToArray();
+            EditorUtility.SetDirty(border);
+            EditorSceneManager.MarkSceneDirty(border.gameObject.scene);
+            Debug.Log($"[CarExpert] Border made with {corners.Count} corners{(open > 0 ? $"; {open} directions have no mountain, the wall goes straight there" : "")}.", border);
+        }
+
         /// <summary>Finds the floor people can walk on in every shop, from the shelves to the sidewalk in front of the door.</summary>
         [MenuItem("Tools/CarExpert/Town/Scan Shops")]
         public static void ScanShops()

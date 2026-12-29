@@ -191,10 +191,19 @@ BobTown scene it is the object **Town Life**: set how many (`People Count`, `Veh
 - **Vehicles** drive on the right, take a random road at each junction (one vehicle at a time, first come, first served)
   and brake for vehicles, people, the player and things on the road. Any vehicle works whose wheels are separate
   objects with "wheel" in the name. Long ones (over 6.4 m) stay on roads that form a loop.
+- **Drivers** sit behind the steering wheel of the model (an object with `SteeringW` or `Steering_Wheel` in its name; without
+  one the vehicle drives empty). They hold and turn the wheel and look at the player when close. `Drivers` on *Town Life* is
+  who can drive. Windows (objects with `Glass` in their name) get clearer glass while playing, so you can see them.
 - **Roads**: the `RoadNode` objects below *Town Life > Roads* are the junctions, bends and road ends (yellow in the Scene
   view). Move them, or add one and link it, to change where vehicles drive. A road end needs about 5 m of road around it.
 - **Sidewalks**: after changing sidewalks, or things on them, run **Tools > CarExpert > Town > Scan Sidewalks** and save.
   It uses objects with `Sidewalk` and `Road_Crossing` in their name. Select *Town Life* to see the result.
+
+### Border
+
+*Town Border* is an invisible wall at the foot of the mountains, so the player can't climb out and see the empty side. Walking
+against it shows one of its `Lines`. After moving mountains, run **Tools > CarExpert > Town > Make Border** and save: it looks
+outwards from the roads for objects with `Mountain` in their name. Select it to see the wall in red.
 
 ### Shops
 

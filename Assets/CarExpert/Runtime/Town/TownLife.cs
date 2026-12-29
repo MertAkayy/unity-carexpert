@@ -23,6 +23,9 @@ namespace CarExpert.Town
         [Tooltip("Metres from the middle of the road to the middle of the lane (right-hand traffic; negative = left-hand).")]
         [SerializeField] private float laneOffset = 2.5f;
 
+        [Tooltip("Who sits at the wheel. Empty = the people from the list above.")]
+        [SerializeField] private GameObject[] drivers = new GameObject[0];
+
         private readonly List<TownWalker> _walkers = new();
         private readonly List<TownVehicle> _cars = new();
         private readonly List<Shop> _shops = new();
@@ -39,6 +42,7 @@ namespace CarExpert.Town
         public Vector3 PlayerPosition => _player != null ? _player.position : new Vector3(0f, -1000f, 0f);
 
         public GameObject[] PeoplePrefabs { get => people; set => people = value; }
+        public GameObject[] DriverPrefabs { get => drivers; set => drivers = value; }
         public GameObject[] VehiclePrefabs { get => vehicles; set => vehicles = value; }
 
         private void Start()
@@ -91,6 +95,8 @@ namespace CarExpert.Town
             if (vehicleCount == 0 || vehicles.Length == 0 || roads.Count == 0) return;
 
             var kinds = new Deck(vehicles);
+            var who = drivers.Length > 0 ? drivers : people;
+            var atWheel = who.Length > 0 ? new Deck(who) : null;
             for (int i = 0; i < vehicleCount; i++)
             {
                 var prefab = kinds.Next();
@@ -98,6 +104,7 @@ namespace CarExpert.Town
                 var car = Instantiate(prefab, new Vector3(0f, -50f, 0f), Quaternion.identity, transform).AddComponent<TownVehicle>();
                 car.name = prefab.name;
                 car.Measure(this);
+                if (atWheel != null) car.AddDriver(atWheel.Next());
                 bool placed = false;
                 for (int tries = 0; tries < 60 && !placed; tries++)
                 {
