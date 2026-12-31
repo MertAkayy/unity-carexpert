@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CarExpert.Economy;
 using CarExpert.Town;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -106,6 +107,71 @@ namespace CarExpert.Editor
             EditorUtility.SetDirty(border);
             EditorSceneManager.MarkSceneDirty(border.gameObject.scene);
             Debug.Log($"[CarExpert] Border made with {corners.Count} corners{(open > 0 ? $"; {open} directions have no mountain, the wall goes straight there" : "")}.", border);
+        }
+
+        /// <summary>Makes every bus stop sign (an object with 'BusStop' in its name) a stop where the bus stops.</summary>
+        [MenuItem("Tools/CarExpert/Town/Add Day, Night and HUD")]
+        public static void AddDayAndHud()
+        {
+            var day = Object.FindFirstObjectByType<DayCycle>(FindObjectsInactive.Include);
+            if (day == null)
+            {
+                var go = new GameObject("Day and HUD", typeof(DayCycle), typeof(TownLights), typeof(Hud.GameHud), typeof(Hud.DayTasks));
+                Undo.RegisterCreatedObjectUndo(go, "Add Day, Night and HUD");
+                day = go.GetComponent<DayCycle>();
+                Debug.Log("[CarExpert] Day, night, clock and tasks added. The times are on the Day Cycle.", go);
+            }
+            Selection.activeObject = day.gameObject;
+        }
+
+        [MenuItem("Tools/CarExpert/Town/Add Money and Saving")]
+        public static void AddMoneyAndSaving()
+        {
+            var wallet = Object.FindFirstObjectByType<Wallet>(FindObjectsInactive.Include);
+            if (wallet == null)
+            {
+                var go = new GameObject("Money and Saving", typeof(Wallet), typeof(Saving.SaveGame), typeof(Hud.PauseMenu));
+                Undo.RegisterCreatedObjectUndo(go, "Add Money and Saving");
+                wallet = go.GetComponent<Wallet>();
+                EditorSceneManager.MarkSceneDirty(go.scene);
+                foreach (var shop in Object.FindObjectsByType<Shop>(FindObjectsSortMode.None))
+                {
+                    if (shop.Sells.Length > 0) continue;
+                    Undo.RecordObject(shop, "Add Money and Saving");
+                    shop.Sells = shop.name.Contains("Hardware")
+                        ? new[] { Supply.CarPaint, Supply.Sandpaper, Supply.WallPaint }
+                        : new[] { Supply.Shampoo, Supply.Vinyl, Supply.Tint };
+                    EditorUtility.SetDirty(shop);
+                }
+                Debug.Log("[CarExpert] Money, supplies in the shops, and saving added. Prices for work are on the Wallet.", go);
+            }
+            Selection.activeObject = wallet.gameObject;
+        }
+
+        [MenuItem("Tools/CarExpert/Town/Delete Saved Game")]
+        public static void DeleteSavedGame()
+        {
+            string scene = EditorSceneManager.GetActiveScene().name, path = Saving.SaveGame.PathFor(scene);
+            if (Application.isPlaying) { Debug.LogWarning("[CarExpert] Stop Play mode first: the game saves when it stops."); return; }
+            if (!System.IO.File.Exists(path)) { Debug.Log($"[CarExpert] {scene} has no saved game in the editor."); return; }
+            Saving.SaveGame.Delete(path);
+            Debug.Log($"[CarExpert] The next Play of {scene} starts a new game. (The deleted one is kept as {path}.old)");
+        }
+
+        [MenuItem("Tools/CarExpert/Town/Add Bus Stops")]
+        public static void AddBusStops()
+        {
+            int added = 0, all = 0;
+            foreach (var t in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None))
+            {
+                if (!t.name.Contains("BusStop") || t.parent != null && t.parent.name.Contains("BusStop")) continue;
+                all++;
+                if (t.TryGetComponent<BusStop>(out _)) continue;
+                Undo.AddComponent<BusStop>(t.gameObject);
+                EditorSceneManager.MarkSceneDirty(t.gameObject.scene);
+                added++;
+            }
+            Debug.Log($"[CarExpert] {all} bus stop signs, {added} of them are new bus stops.");
         }
 
         /// <summary>Finds the floor people can walk on in every shop, from the shelves to the sidewalk in front of the door.</summary>

@@ -230,6 +230,7 @@ namespace CarExpert.Cleanup
                 if (wets && _cells[i + 1] < wet) _cells[i + 1] = (byte)Mathf.Min(wet, _cells[i + 1] + step * 2);
             }
             _changed = true;
+            Version++;
             if (!wets) return;
             if (Time.time >= _wetUntil) System.Array.Fill(_driedAt, Time.time); // drying starts now
             _wetUntil = Time.time + _dryTime + 1f;
@@ -372,9 +373,33 @@ namespace CarExpert.Cleanup
         {
             for (int i = 0; i < _cells.Length; i += 2) _cells[i] = 0;
             _changed = true;
+            Version++;
         }
 
         // ------------------------------------------------------------------ showing it
+
+        /// <summary>Goes up with every change of the dirt.</summary>
+        internal int Version { get; private set; }
+
+        internal void Save(System.IO.BinaryWriter w)
+        {
+            w.Write(_nx); w.Write(_ny); w.Write(_nz);
+            var dirt = new byte[_cells.Length / 2];
+            for (int i = 0; i < dirt.Length; i++) dirt[i] = _cells[i * 2];
+            w.Write(dirt);
+        }
+
+        /// <summary>False if the building has changed since then: the dirt doesn't fit any more.</summary>
+        internal bool Load(System.IO.BinaryReader r)
+        {
+            int nx = r.ReadInt32(), ny = r.ReadInt32(), nz = r.ReadInt32();
+            if (nx != _nx || ny != _ny || nz != _nz) return false;
+            var dirt = r.ReadBytes(nx * ny * nz);
+            for (int i = 0; i < dirt.Length; i++) { _cells[i * 2] = dirt[i]; _cells[i * 2 + 1] = 0; }
+            _changed = true;
+            Version++;
+            return true;
+        }
 
         public void Update()
         {

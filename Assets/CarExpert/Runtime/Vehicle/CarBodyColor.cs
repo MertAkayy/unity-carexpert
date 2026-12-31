@@ -59,6 +59,9 @@ namespace CarExpert.Vehicle
             set { color = value; useCustomColor = true; Apply(); }
         }
 
+        /// <summary>The colour that is set, also while it isn't used.</summary>
+        internal Color CustomColor => color;
+
         /// <summary>The colour the body shows now: the custom colour, or else the texture's own body colour.</summary>
         public Color CurrentColor
         {

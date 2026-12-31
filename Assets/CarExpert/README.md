@@ -147,14 +147,14 @@ The furniture and other loose props in the garage can be moved around inside it.
    colliders are one solid block around a whole shelf unit or workbench, so nothing could stand on its shelves) and
    unticks Static (batched meshes can't move). Props marked earlier get the same colliders when Play starts.
    Save the scene.
-3. In Play mode, aim at a prop and press **E**. It goes where you aim, standing on the floor or the surface you aim at
-   (aim at a wall and it stands against it), tinted **green** if it fits there and **red** if it touches something or
-   would leave the garage. It is turned straight along the garage's walls when picked up, however crooked it stood.
+3. In Play mode, aim at a prop and press **E**. It follows your aim over the floor or the surface you aim at, tinted
+   **green** if it fits there and **red** if it touches something or would leave the garage. It never jumps to a wall or to
+   another place by itself. It is turned straight along the garage's walls when picked up, however crooked it stood.
    **E** or left click puts it down (only when green), mouse wheel turns it 15°, **R** /
    **Shift+R** 90°, right click or **Q** puts it back where it was. Everything standing on it moves with it: the articles on a shelf unit's shelves, the
    tools on a workbench, a PC on a desk, trash bags and boxes too (and things standing on those).
-   If it doesn't fit right where you aim, it slides to the nearest free place close by (a little to a side, or further
-   away from you, so a big sofa doesn't land on you). When it's red, the line under the keys says what is in the way.
+   Big things ignore smaller loose ones under the crosshair: a cabinet stays on the floor and turns red next to a gas can.
+   Pressing **E** while it's red says what is in the way.
 
 If a prop that is already in the garage sticks out of the Garage Area, the area grows over it when Play starts (the
 Console says so), so it can always be put back where it was; make the area fit the garage to fix it for good.
@@ -194,10 +194,29 @@ BobTown scene it is the object **Town Life**: set how many (`People Count`, `Veh
 - **Drivers** sit behind the steering wheel of the model (an object with `SteeringW` or `Steering_Wheel` in its name; without
   one the vehicle drives empty). They hold and turn the wheel and look at the player when close. `Drivers` on *Town Life* is
   who can drive. Windows (objects with `Glass` in their name) get clearer glass while playing, so you can see them.
+- **Bus**: a vehicle prefab with a `PassengerSeats` component is a bus. People from the `People` list sit on its seats. Fill in
+  `Places` (top of the cushion and where they face), `Full` (how many are taken) and the two doors; select the prefab to see
+  them. Parts with `Door` in their name open at a stop.
+- **Bus stops**: put bus stop signs (an object with `BusStop` in its name) next to a road that is part of a loop, on the side
+  the bus drives, 24 m after a junction and 15 m before the next one. Then run **Tools > CarExpert > Town > Add Bus Stops**.
+  The bus visits them in turn: people get off in the middle, those who wait get on at the front. `Riding` on *Town Life* is
+  how often people take the bus.
 - **Roads**: the `RoadNode` objects below *Town Life > Roads* are the junctions, bends and road ends (yellow in the Scene
   view). Move them, or add one and link it, to change where vehicles drive. A road end needs about 5 m of road around it.
 - **Sidewalks**: after changing sidewalks, or things on them, run **Tools > CarExpert > Town > Scan Sidewalks** and save.
   It uses objects with `Sidewalk` and `Road_Crossing` in their name. Select *Town Life* to see the result.
+
+### Day and night, clock and tasks
+`Tools > CarExpert > Town > Add Day, Night and HUD` puts the object "Day and HUD" in the scene:
+- **Day Cycle**: the time. `Start Hour`, `Day Minutes` (6:00 to 20:00) and `Night Minutes`, `Moon Light`, `Night Brightness`. It moves the
+  scene's Directional Light and works on copies, so the scene keeps its look. `DayCycle.Current.Hour / Day / Darkness / SetTime(...)`.
+- **Town Lights**: street lamps (found by name: Streetlamp), headlights of the town's vehicles and two lamps in the Garage Area
+  switch on when it gets dark.
+- **Game Hud**: clock with the day (top right), tasks (top left, `Tab` hides them), "Day 2" in the morning. `Size` makes it bigger.
+- **Day Tasks**: a few tasks for every day, after the garage is clean: repair rust, go to a shop, a test drive.
+
+Own tasks: implement `ITaskList` and call `TaskBoard.Add(this)`; the widget shows the first list that isn't finished.
+The time stands still during a test drive.
 
 ### Border
 
@@ -217,6 +236,45 @@ the counter, wait for the beep and leave with it in their hand. `Shopping` on *T
   people of *Town Life* too, or you meet a twin.
 - After moving shelves or places, run **Tools > CarExpert > Town > Scan Shops** and save. `Area` is the box that is scanned:
   it must hold the shop and the way to the *Door*.
+
+### Money and supplies
+
+`Tools > CarExpert > Town > Add Money and Saving` puts the object "Money and Saving" in the scene (`Wallet`, `SaveGame`,
+`PauseMenu`). **Without a Wallet everything is free**, like in the demo scenes.
+
+- **Work pays** (amounts on the *Wallet*): a prop put in place $2, trash in the skip $3, clean floor $40, clean walls $60, the
+  whole garage $100, a rust spot $60 (once per spot), a dent $20, a task of the day $15.
+- **Tools use supplies**, sold by the cashiers (look at one, `E`, then click or press a number):
+
+| Supply | Price | One pack lasts | Shop |
+|---|---:|---|---|
+| Car paint | $20 | 45 s of spraying | Bob Hardware |
+| Sandpaper | $8 | 60 s of sanding | Bob Hardware |
+| Wall paint | $15 | 12 m² | Bob Hardware |
+| Car shampoo | $6 | 60 s of foam | Bob Service Stop |
+| Vinyl film | $30 | 5 panels | Bob Service Stop |
+| Tint film | $15 | 4 windows | Bob Service Stop |
+
+  Water, heat gun and dent puller are free. Prices and sizes are in `Supplies.cs`; `Sells` on a *Shop* is what it offers.
+- `Free Supplies` on the *Wallet*: the tools never run out, for trying things out.
+- From code: `Wallet.Current.Earn(20, "Tip")`, `Spend(...)`, `Supplies.Use(Supply.CarPaint, seconds)`.
+
+### Saving
+
+The game saves by itself every minute and when it closes, and goes on there the next time. `Esc` opens the pause menu:
+continue, save, new game, save and quit.
+
+- Saved: money, supplies, day and time, tasks, where the player stands, the garage (dirt, props, trash), painted walls, and
+  every car's dirt, paint, rust, dents, films and colour. Not saved: people and traffic, open doors, foam, puddles.
+- **In the editor Play also goes on from the saved game.** For a fresh start: `Tools > CarExpert > Town > Delete Saved Game`, or
+  switch off `Continue Saved Game` on *Save Game*. The editor and a build have separate saved games.
+- Files: `SavedGames/<scene>.save` in `Application.persistentDataPath`, with `.before` = an older one, used if the file is damaged.
+- After adding or renaming props or cars in the scene, an old saved game still loads; the new things are as in the scene.
+
+### Building the game
+
+Movable props get their exact shape for touching when the game is built (`BuildPreparer`, automatic), because a build can't
+read the models of the asset packs. The first scene in *Build Profiles* is the one that starts.
 
 ## UV paint inspection
 

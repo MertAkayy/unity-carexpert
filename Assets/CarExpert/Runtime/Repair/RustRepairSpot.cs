@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
 using CarExpert.Core;
+using CarExpert.Saving;
 using CarExpert.Surface;
 using UnityEngine;
 using UnityEngine.Events;
@@ -55,6 +57,9 @@ namespace CarExpert.Repair
         [Header("Events")]
         public UnityEvent onRustRemoved;
         public UnityEvent onRepaired;
+        /// <summary>A patch is repaired for the first time (sanding it off and painting it again doesn't count).</summary>
+        public static event System.Action<RustRepairSpot> FirstRepaired;
+        private bool _counted;
 
         private static readonly List<RustRepairSpot> All = new();
         private static Material _overlay;
@@ -233,6 +238,7 @@ namespace CarExpert.Repair
                 RefreshAllPixels();
                 CurrentStage = Stage.Repaired;
                 onRepaired?.Invoke();
+                if (!_counted) { _counted = true; FirstRepaired?.Invoke(this); }
             }
             return true;
         }
@@ -268,6 +274,7 @@ namespace CarExpert.Repair
             }
             _rustStart = _rustSum;
             _paintSum = 0f;
+            _counted = false;
             CurrentStage = Stage.Rusty;
             RefreshAllPixels();
         }
@@ -592,6 +599,78 @@ namespace CarExpert.Repair
             _block.SetMatrix(ObjToDecalId, objToDecal);
             _block.SetMatrix(ObjToDecalDirId, objToDecalDir);
             RendererOverlays.Add(panelRenderer, this, _overlay, _block);
+        }
+
+        // ------------------------------------------------------------------ saved game
+
+        internal void Save(BinaryWriter w, Transform car)
+        {
+            w.Write(panelRenderer != null ? SaveGame.PathIn(car, panelRenderer.transform) : "");
+            w.Write(transform.localPosition);
+            w.Write(transform.localRotation);
+            w.Write(transform.localScale);
+            w.Write(displayName);
+            w.Write(_seed);
+            w.Write(_coverage);
+            w.Write((byte)CurrentStage);
+            w.Write(_counted);
+            w.Write(_w);
+            w.Write(_h);
+            int n = _w * _h;
+            var bytes = new byte[n * 5];
+            for (int i = 0; i < n; i++)
+            {
+                bytes[i] = (byte)(Mathf.Clamp01(_rust[i]) * 255f + 0.5f);
+                bytes[n + i] = (byte)(Mathf.Clamp01(_paint[i]) * 255f + 0.5f);
+                bytes[n * 2 + i] = _colors[i].r;
+                bytes[n * 3 + i] = _colors[i].g;
+                bytes[n * 4 + i] = _colors[i].b;
+            }
+            w.Write(bytes);
+        }
+
+        internal void Load(BinaryReader r, Transform car)
+        {
+            string path = r.ReadString();
+            Vector3 position = r.ReadVector3();
+            Quaternion rotation = r.ReadQuaternion();
+            Vector3 scale = r.ReadVector3();
+            string label = r.ReadString();
+            float seedThen = r.ReadSingle(), coverageThen = r.ReadSingle();
+            var stage = (Stage)r.ReadByte();
+            bool counted = r.ReadBoolean();
+            int width = r.ReadInt32(), height = r.ReadInt32(), n = width * height;
+            var bytes = r.ReadBytes(n * 5);
+            var panel = path == "" ? null : car.Find(path);
+            if (_tex == null || panel == null || !panel.TryGetComponent<Renderer>(out var renderer)) return;
+
+            if (panelRenderer != null) RendererOverlays.Remove(panelRenderer, this);
+            transform.SetParent(panel, false);
+            transform.localPosition = position;
+            transform.localRotation = rotation;
+            transform.localScale = scale;
+            panelRenderer = renderer;
+            displayName = label;
+            _seed = seedThen;
+            _coverage = coverageThen;
+            Destroy(_tex);
+            BuildMask(); // the same patch again, all rusty
+            if (_w == width && _h == height)
+            {
+                _rustSum = _paintSum = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    _rust[i] = Mathf.Min(_area[i], bytes[i] / 255f);
+                    _paint[i] = Mathf.Min(_area[i], bytes[n + i] / 255f);
+                    _colors[i] = new Color32(bytes[n * 2 + i], bytes[n * 3 + i], bytes[n * 4 + i], (byte)(bytes[n + i] > 0 ? 255 : 0));
+                    _rustSum += _rust[i];
+                    _paintSum += _paint[i];
+                }
+                CurrentStage = stage;
+                _counted = counted;
+                RefreshAllPixels();
+            }
+            Attach();
         }
 
         // ------------------------------------------------------------------ HUD

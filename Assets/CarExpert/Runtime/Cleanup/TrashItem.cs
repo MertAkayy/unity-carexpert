@@ -104,6 +104,7 @@ namespace CarExpert.Cleanup
         }
 
         public float Mass => mass;
+        internal bool IsFalling => !_body.isKinematic && _body.linearVelocity.sqrMagnitude > 0.0025f;
 
         /// <summary>Sets the spin of a released item.</summary>
         public void Spin(Vector3 angularVelocity)

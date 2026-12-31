@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CarExpert.Economy;
 using UnityEngine;
 
 namespace CarExpert.Town
@@ -25,6 +26,8 @@ namespace CarExpert.Town
         [Header("What is in it")]
         [SerializeField] private GameObject cashier;
         [SerializeField] private GameObject[] goods = new GameObject[0];
+        [Tooltip("Supplies the player can buy here (with money in the scene, see Wallet). Empty = everything.")]
+        [SerializeField] private Supply[] sells = new Supply[0];
         [Tooltip("The part of the scene that is scanned for floor: the shop and the way to its door.")]
         [SerializeField] private Bounds area = new(Vector3.zero, new Vector3(10f, 4f, 10f));
 
@@ -44,6 +47,7 @@ namespace CarExpert.Town
         public bool HasRoom => IsOpen && _visitors.Count < queue.Length;
         public int VisitorCount => _visitors.Count;
         public int Served { get; private set; }
+        public Supply[] Sells { get => sells; set => sells = value; }
 
         public void Setup(Transform doorPlace, Transform cashierAt, Transform tillAt, Transform[] queueAt, Transform[] shelvesAt, GameObject cashierPrefab, GameObject[] goodsPrefabs)
         {
@@ -63,6 +67,8 @@ namespace CarExpert.Town
             person.name = "Cashier";
             _cashier = person.AddComponent<ShopCashier>();
             _cashier.Begin(town);
+            if (Wallet.Current != null)
+                person.AddComponent<ShopCounter>().Setup(this, sells.Length > 0 ? sells : (Supply[])System.Enum.GetValues(typeof(Supply)));
             _sound = till.gameObject.AddComponent<AudioSource>();
             _sound.spatialBlend = 1f; _sound.minDistance = 1.5f; _sound.maxDistance = 15f; _sound.volume = 0.35f; _sound.playOnAwake = false;
             IsOpen = true;
@@ -124,9 +130,9 @@ namespace CarExpert.Town
             return thing;
         }
 
-        public void Beep()
+        public void Beep(bool customer = true)
         {
-            Served++;
+            if (customer) Served++;
             if (_beep == null)
             {
                 const int rate = 22050;

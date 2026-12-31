@@ -1,4 +1,5 @@
 using CarExpert.Customization;
+using CarExpert.Economy;
 using CarExpert.Repair;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -29,6 +30,7 @@ namespace CarExpert.Tools
         private bool _peeling;
         private float _progress;
         private string _message;
+        private bool _empty;
         private MaterialPropertyBlock _rollBlock;
 
         public VinylFilm Current => CarFilms.Films[_film];
@@ -78,6 +80,7 @@ namespace CarExpert.Tools
             bool lmb = locked && mouse != null && mouse.leftButton.isPressed;
             bool rmb = locked && mouse != null && mouse.rightButton.isPressed;
             _message = null;
+            _empty = false;
 
             // switching panel or letting go ends the current job
             if (_working != null && (_working != _panel || (_peeling ? !rmb : !lmb))) StopWorking();
@@ -96,10 +99,11 @@ namespace CarExpert.Tools
                     _message = "Repair the rust before wrapping this panel.";
                     return;
                 }
+                if (!Supplies.Has(Supply.Vinyl, 1f)) { _empty = true; return; }
                 _working = _panel;
                 _peeling = false;
                 _progress = _films.WrapStep(_panel, _film, _aimPoint, Time.deltaTime);
-                if (_progress >= 1f) _working = null; // done: keep it
+                if (_progress >= 1f) { _working = null; Supplies.Use(Supply.Vinyl, 1f); } // done: keep it
             }
             else if (rmb && !lmb)
             {
@@ -142,12 +146,13 @@ namespace CarExpert.Tools
             GUI.DrawTexture(new Rect(area.x, area.y + 4f, 16f, 16f), Texture2D.whiteTexture);
             GUI.color = prev;
             GUI.Label(new Rect(area.x + 22f, area.y, area.width - 22f, area.height),
-                $"Film: {Current.name} ({_film + 1}/{CarFilms.Films.Length})   [{nextFilmKey} / Shift+{nextFilmKey}] film   [LMB hold] wrap panel   [RMB hold] peel");
+                $"{Supplies.Left(Supply.Vinyl)}Film: {Current.name} ({_film + 1}/{CarFilms.Films.Length})   [{nextFilmKey} / Shift+{nextFilmKey}] film   [LMB hold] wrap panel   [RMB hold] peel");
         }
 
         public override void DrawCenterHud(float cx, float cy)
         {
             if (_films == null || _panel == null) return;
+            if (_empty) Supplies.DrawEmpty(cx, cy, Supply.Vinyl);
             string panel = CarFilms.PartLabel(_panel.name);
             if (_working == _panel && _progress > 0f && _progress < 1f)
             {

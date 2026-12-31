@@ -1,8 +1,10 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Text.RegularExpressions;
 using CarExpert.Core;
 using CarExpert.Customization;
 using CarExpert.Repair;
+using CarExpert.Saving;
 using CarExpert.Surface;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -59,6 +61,9 @@ namespace CarExpert.Dents
         private readonly Dictionary<Renderer, MaterialPropertyBlock> _blocks = new();
         private readonly Vector4[] _pos = new Vector4[MaxPerPanel], _dir = new Vector4[MaxPerPanel], _fx = new Vector4[MaxPerPanel];
         private bool _placed;
+
+        /// <summary>A dent of this car is all gone.</summary>
+        public static event System.Action<CarDents> Pulled;
 
         public IReadOnlyList<Dent> Dents => _dents;
         public int Total => _dents.Count;
@@ -187,6 +192,7 @@ namespace CarExpert.Dents
         /// <summary>The metal jumps out by this much (1 = the whole starting depth) and swings a little.</summary>
         public void Pop(Dent dent, float amount)
         {
+            bool open = !dent.Fixed;
             float before = dent.Depth * (1f - 0.55f * dent.Pull);
             dent.Depth -= amount;
             if (dent.Depth < 0.15f) dent.Depth = 0f;
@@ -194,6 +200,7 @@ namespace CarExpert.Dents
             dent.Swing = Mathf.Max(0.2f, before - dent.Depth);
             dent.SwingAge = 0f;
             dent.Flash = dent.Fixed ? 1f : 0.4f;
+            if (open && dent.Fixed) Pulled?.Invoke(this);
         }
 
         private void LateUpdate()
@@ -288,6 +295,38 @@ namespace CarExpert.Dents
                 });
             }
             target.Attach();
+        }
+
+        internal void Save(BinaryWriter w)
+        {
+            w.Write(_dents.Count);
+            foreach (var d in _dents)
+            {
+                w.Write(d.Panel != null ? PathOf(d.Panel.transform) : "");
+                w.Write(d.LocalPosition);
+                w.Write(d.LocalNormal);
+                w.Write(d.Radius); w.Write(d.Seed); w.Write(d.Stretch); w.Write(d.Angle); w.Write(d.Deepness); w.Write(d.Depth);
+            }
+        }
+
+        internal void Load(BinaryReader r)
+        {
+            Clear();
+            _placed = true;
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++)
+            {
+                string path = r.ReadString();
+                var d = new Dent
+                {
+                    LocalPosition = r.ReadVector3(), LocalNormal = r.ReadVector3(), Radius = r.ReadSingle(), Seed = r.ReadSingle(),
+                    Stretch = r.ReadSingle(), Angle = r.ReadSingle(), Deepness = r.ReadSingle(), Depth = r.ReadSingle(),
+                };
+                var part = path == "" ? null : transform.Find(path);
+                if (part == null || !part.TryGetComponent(out d.Panel)) continue;
+                _dents.Add(d);
+            }
+            Attach();
         }
 
         private string PathOf(Transform t)

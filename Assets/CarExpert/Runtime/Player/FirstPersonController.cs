@@ -50,6 +50,20 @@ namespace CarExpert.Player
         /// <summary>Turn off to freeze the player (e.g. while a UI is open).</summary>
         public bool InputEnabled { get; set; } = true;
 
+        public float Pitch => _pitch;
+
+        /// <summary>Puts the player somewhere at once, for example from a saved game.</summary>
+        public void Place(Vector3 position, float yaw, float pitch)
+        {
+            _controller.enabled = false; // it would push the player back
+            transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
+            _controller.enabled = true;
+            _pitch = Mathf.Clamp(pitch, minPitch, maxPitch);
+            if (cameraPivot != null) cameraPivot.localRotation = Quaternion.Euler(_pitch, 0f, 0f);
+            _horizontalVelocity = Vector3.zero;
+            _verticalVelocity = 0f;
+        }
+
         public bool IsGrounded => _controller.isGrounded;
         public bool IsCrouching => _isCrouching;
 

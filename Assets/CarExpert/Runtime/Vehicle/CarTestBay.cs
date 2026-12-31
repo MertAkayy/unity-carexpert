@@ -46,7 +46,7 @@ namespace CarExpert.Vehicle
         private void Start()
         {
             _picker.Changed += c => { _pendingColor = c; _colorPending = true; };
-            if (cars.Length > 0) Show(startIndex);
+            if (cars.Length > 0 && _current == null) Show(startIndex);
         }
 
         private void Update()

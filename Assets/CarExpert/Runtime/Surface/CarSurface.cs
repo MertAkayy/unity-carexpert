@@ -149,6 +149,30 @@ namespace CarExpert.Surface
         private float _decayTimer;
         private bool _ready;
 
+        /// <summary>Goes up with every change by a tool; 0 = the start state.</summary>
+        internal int Changes { get; private set; }
+        internal RenderTexture StateTexture => _state;
+        internal RenderTexture PaintTexture => _paint;
+        internal Vector3Int Cells => _size;
+
+        /// <summary>From a saved game: the dirt and bare metal, and the paint, as half floats (4 per cell).</summary>
+        internal void Restore(ushort[] state, ushort[] paint)
+        {
+            if (_state == null) return;
+            Fill(_state, state);
+            Fill(_paint, paint);
+            Changes++;
+        }
+
+        private void Fill(RenderTexture target, ushort[] cells)
+        {
+            var t = new Texture3D(_size.x, _size.y, _size.z, TextureFormat.RGBAHalf, false);
+            t.SetPixelData(cells, 0);
+            t.Apply(false);
+            Graphics.CopyTexture(t, target);
+            Destroy(t);
+        }
+
         public bool IsReady => Live;
         /// <summary>How dirty the car starts (0..1).</summary>
         public float StartDirt => startDirt;
@@ -246,6 +270,7 @@ namespace CarExpert.Surface
             _compute.SetFloat(StartDirtId, startDirt);
             _compute.SetFloat(SeedId, seed);
             Dispatch(_kInit, _size);
+            Changes = 0;
             SurfaceReset?.Invoke();
         }
 
@@ -538,6 +563,7 @@ namespace CarExpert.Surface
             _compute.SetFloat(MetalExposeId, brush.MetalExpose * dt);
             _compute.SetVector(PaintColorId, brush.PaintColor.linear);
             Dispatch(_kBrush, count);
+            Changes++;
         }
 
         private static readonly int[] Int3 = new int[3];

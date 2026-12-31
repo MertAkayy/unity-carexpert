@@ -70,6 +70,19 @@ namespace CarExpert.Town
             if (b.T != null) b.T.rotation = _root.rotation * turn * b.Rest;
         }
 
+        /// <summary>Back to the pose the model was made in.</summary>
+        public void Reset()
+        {
+            Set(_spine, Quaternion.identity);
+            Set(_head, Quaternion.identity);
+            for (int i = 0; i < 2; i++)
+            {
+                Set(_thigh[i], Quaternion.identity); Set(_shin[i], Quaternion.identity); Set(_foot[i], Quaternion.identity);
+                Set(_arm[i], Quaternion.identity); Set(_forearm[i], Quaternion.identity); Set(_hand[i], Quaternion.identity);
+            }
+            _hips.position = _root.TransformPoint(_hipsRest);
+        }
+
         /// <param name="distance">Metres walked since the last call.</param>
         /// <param name="lookAt">Degrees the head is turned to the side.</param>
         public void Tick(float distance, float speed, float lookAt, float deltaTime)
