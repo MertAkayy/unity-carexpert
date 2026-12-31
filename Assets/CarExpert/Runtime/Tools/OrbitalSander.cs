@@ -1,3 +1,4 @@
+using CarExpert.Economy;
 using CarExpert.Repair;
 using CarExpert.Surface;
 using UnityEngine;
@@ -66,7 +67,7 @@ namespace CarExpert.Tools
 
             _hasAim = PlayerAim.Raycast(aimCamera, transform.root, reach, _hits, out _aim);
             var mouse = Mouse.current;
-            bool held = mouse != null && mouse.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked;
+            bool held = mouse != null && mouse.leftButton.isPressed && Cursor.lockState == CursorLockMode.Locked && Supplies.Has(Supply.Sandpaper);
 
             bool grinding = false;
             // a vinyl film covers the panel: nothing to sand until it's peeled
@@ -98,6 +99,7 @@ namespace CarExpert.Tools
                     grinding = true;
                 }
             }
+            if (grinding) Supplies.Use(Supply.Sandpaper, Time.deltaTime);
             IsSanding = held && _hasAim;
             SetDust(grinding);
             MoveModel();
@@ -143,11 +145,12 @@ namespace CarExpert.Tools
 
         public override void DrawHud(Rect area)
         {
-            GUI.Label(area, "Hold [LMB] on the car, up close: sands paint down to bare metal and grinds rust off. Then paint it (2).");
+            GUI.Label(area, Supplies.Left(Supply.Sandpaper) + "Hold [LMB] on the car, up close: sands paint down to bare metal and grinds rust off. Then paint it (2).");
         }
 
         public override void DrawCenterHud(float cx, float cy)
         {
+            if (!Supplies.Has(Supply.Sandpaper)) Supplies.DrawEmpty(cx, cy, Supply.Sandpaper);
             if (!_hasAim) return;
             var spot = RustRepairSpot.Find(_aim);
             if (spot != null) spot.DrawProgressHud(cx, cy);

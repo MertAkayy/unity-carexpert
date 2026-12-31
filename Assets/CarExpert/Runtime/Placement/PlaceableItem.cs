@@ -44,6 +44,15 @@ namespace CarExpert.Placement
         /// <summary>The player put it down somewhere.</summary>
         public void MarkPlaced() => IsMessy = IsTipped = false;
 
+        /// <summary>From a saved game.</summary>
+        internal void Restore(Vector3 position, Quaternion rotation, bool messy, bool tipped, Quaternion upright)
+        {
+            transform.SetPositionAndRotation(position, rotation);
+            IsMessy = messy;
+            IsTipped = tipped;
+            Upright = upright;
+        }
+
         public override string GetPrompt() => $"Move {DisplayName}";
 
         public override bool CanInteract => base.CanInteract && !_moving;
@@ -115,6 +124,8 @@ namespace CarExpert.Placement
         /// collider (a "_Convex" hull): a shelf unit becomes one solid block, so the things on its shelves are inside
         /// it and nothing can be put on the middle shelves. Every visible mesh gets a mesh collider with that same
         /// mesh (not convex: fine, the prop doesn't fall). Box/sphere/capsule colliders and triggers are kept.
+        /// A build can't make them while playing (it can't read the meshes of the packs), so BuildPreparer calls this for
+        /// every scene that goes into a build. A prop it missed keeps its block shape, or gets a box.
         /// In the editor pass <paramref name="add"/> / <paramref name="record"/> for undo.
         /// </summary>
         public static void UseExactShape(GameObject prop, System.Func<GameObject, MeshCollider> add = null, System.Action<Object> record = null)
@@ -127,10 +138,12 @@ namespace CarExpert.Placement
                 if (mf.TryGetComponent<MeshCollider>(out var mc))
                 {
                     if (mc.isTrigger || (!mc.convex && mc.sharedMesh == mesh)) continue;
+                    if (!CanRead(mesh)) continue;
                 }
                 else
                 {
                     if (mf.TryGetComponent<Collider>(out _)) continue; // a box etc. someone set up
+                    if (!CanRead(mesh)) { mf.gameObject.AddComponent<BoxCollider>(); continue; }
                     mc = add != null ? add(mf.gameObject) : mf.gameObject.AddComponent<MeshCollider>();
                 }
                 record?.Invoke(mc);
@@ -138,6 +151,8 @@ namespace CarExpert.Placement
                 mc.sharedMesh = mesh;
             }
         }
+
+        private static bool CanRead(Mesh mesh) => Application.isEditor || mesh.isReadable;
 
         /// <summary>World box around the meshes (axis-aligned).</summary>
         public Bounds WorldBounds()

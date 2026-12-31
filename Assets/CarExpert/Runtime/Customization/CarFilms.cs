@@ -1,7 +1,9 @@
 using System.Collections.Generic;
+using System.IO;
 using System.Text.RegularExpressions;
 using CarExpert.Core;
 using CarExpert.Inspection;
+using CarExpert.Saving;
 using CarExpert.Surface;
 using CarExpert.Vehicle;
 using UnityEngine;
@@ -901,6 +903,71 @@ namespace CarExpert.Customization
                 var copy = new Tint { renderer = r, level = t.level, progress = 1f, complete = true, block = new MaterialPropertyBlock() };
                 target._tints[r] = copy;
                 target.AttachTint(copy);
+            }
+        }
+
+        /// <summary>Finished films only: one that is being laid or peeled right now isn't there yet, or still there.</summary>
+        internal void Save(BinaryWriter w)
+        {
+            int n = 0;
+            foreach (var f in _wraps.Values) if (f.complete && f.renderer != null) n++;
+            w.Write(n);
+            foreach (var f in _wraps.Values)
+            {
+                if (!f.complete || f.renderer == null) continue;
+                w.Write(PathOf(f.renderer.transform));
+                w.Write(f.film);
+                w.Write(f.originObj);
+                w.Write(f.maxDistance);
+                w.Write(f.bubbleCount);
+                for (int i = 0; i < f.bubbleCount; i++)
+                {
+                    w.Write((Vector3)f.bubbles[i]);
+                    w.Write(f.bubbles[i].w);
+                    w.Write(f.remaining[i]);
+                }
+            }
+            n = 0;
+            foreach (var t in _tints.Values) if (t.complete && t.renderer != null) n++;
+            w.Write(n);
+            foreach (var t in _tints.Values)
+            {
+                if (!t.complete || t.renderer == null) continue;
+                w.Write(PathOf(t.renderer.transform));
+                w.Write(t.level);
+            }
+        }
+
+        internal void Load(BinaryReader r)
+        {
+            foreach (var old in new List<Wrap>(_wraps.Values)) RemoveWrap(old);
+            foreach (var old in new List<Tint>(_tints.Values)) RemoveTint(old);
+            int n = r.ReadInt32();
+            for (int k = 0; k < n; k++)
+            {
+                var f = new Wrap
+                {
+                    renderer = FindByPath(r.ReadString()), film = Mathf.Clamp(r.ReadInt32(), 0, Films.Length - 1), originObj = r.ReadVector3(),
+                    maxDistance = r.ReadSingle(), bubbleCount = r.ReadInt32(), progress = 1f, complete = true, block = new MaterialPropertyBlock(),
+                };
+                for (int i = 0; i < f.bubbleCount; i++)
+                {
+                    f.bubbles[i] = r.ReadVector3();
+                    f.bubbles[i].w = r.ReadSingle();
+                    f.remaining[i] = r.ReadSingle();
+                }
+                if (f.renderer == null || _wraps.ContainsKey(f.renderer)) continue;
+                _wraps[f.renderer] = f;
+                Attach(f);
+                SetCovered(f.renderer, true);
+            }
+            n = r.ReadInt32();
+            for (int k = 0; k < n; k++)
+            {
+                var t = new Tint { renderer = FindByPath(r.ReadString()), level = Mathf.Clamp(r.ReadInt32(), 0, Tints.Length - 1), progress = 1f, complete = true, block = new MaterialPropertyBlock() };
+                if (t.renderer == null || _tints.ContainsKey(t.renderer)) continue;
+                _tints[t.renderer] = t;
+                AttachTint(t);
             }
         }
 

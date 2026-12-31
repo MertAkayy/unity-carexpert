@@ -76,7 +76,7 @@ namespace CarExpert.Tools
 
             if (Current != null)
             {
-                Current.DrawHud(new Rect(x, y - slotH - 2f, 600f, slotH));
+                Current.DrawHud(new Rect(x, y - slotH - 2f, slots * slotW, slotH));
                 Current.DrawCenterHud(Screen.width * 0.5f, Screen.height * 0.5f);
             }
         }

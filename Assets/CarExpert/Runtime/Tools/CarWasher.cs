@@ -1,4 +1,5 @@
 using CarExpert.Cleanup;
+using CarExpert.Economy;
 using CarExpert.Surface;
 using CarExpert.Washing;
 using UnityEngine;
@@ -60,6 +61,9 @@ namespace CarExpert.Tools
             base.Update();
         }
 
+        /// <summary>Water is free, foam needs shampoo.</summary>
+        protected override bool HasSupply => mode == Mode.Water || Supplies.Has(Supply.Shampoo);
+
         protected override SurfaceBrush GetBrush(out Color particleColor)
         {
             if (mode == Mode.Foam)
@@ -91,6 +95,7 @@ namespace CarExpert.Tools
             if (surface != null)
             {
                 surface.Spray(hit, brush, deltaTime);
+                if (mode == Mode.Foam) Supplies.Use(Supply.Shampoo, deltaTime);
                 var runoff = WashRunoff.For(surface);
                 if (runoff != null) runoff.Wash(hit.point, brush, mode == Mode.Water, deltaTime);
             }
@@ -118,6 +123,7 @@ namespace CarExpert.Tools
         // foam does nothing on the garage's dirt
         public override void DrawCenterHud(float cx, float cy)
         {
+            if (!HasSupply) Supplies.DrawEmpty(cx, cy, Supply.Shampoo);
             if (mode != Mode.Foam || !HasAim || !AbandonedGarage.IsDirty(AimHit)) return;
             _hint ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };
             GUI.Label(new Rect(cx - 300f, cy + 30f, 600f, 30f), $"[{switchModeKey}]  Switch to WATER to wash this", _hint);
@@ -127,7 +133,7 @@ namespace CarExpert.Tools
 
         public override void DrawHud(Rect area)
         {
-            GUI.Label(area, $"Mode: {(mode == Mode.Foam ? "FOAM" : "WATER")}   Size: {CurrentRadius * 100f:F0} cm   [{switchModeKey} / RMB] switch   [wheel] size   [LMB] spray");
+            GUI.Label(area, $"{(mode == Mode.Foam ? Supplies.Left(Supply.Shampoo) : "")}Mode: {(mode == Mode.Foam ? "FOAM" : "WATER")}   Size: {CurrentRadius * 100f:F0} cm   [{switchModeKey} / RMB] switch   [wheel] size   [LMB] spray");
         }
     }
 }

@@ -50,6 +50,9 @@ namespace CarExpert.Tools
         /// <summary>The brush for the current mode, and the particle colour to show.</summary>
         protected abstract SurfaceBrush GetBrush(out Color particleColor);
 
+        /// <summary>False when what it sprays is used up.</summary>
+        protected virtual bool HasSupply => true;
+
         protected override void Awake()
         {
             base.Awake();
@@ -73,7 +76,7 @@ namespace CarExpert.Tools
 
             var mouse = Mouse.current;
             bool locked = Cursor.lockState == CursorLockMode.Locked;
-            IsSpraying = mouse != null && mouse.leftButton.isPressed && locked;
+            IsSpraying = mouse != null && mouse.leftButton.isPressed && locked && HasSupply;
 
             // mouse wheel: bigger / smaller spray
             if (mouse != null && locked)

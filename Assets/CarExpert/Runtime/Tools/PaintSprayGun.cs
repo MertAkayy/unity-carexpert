@@ -1,3 +1,4 @@
+using CarExpert.Economy;
 using CarExpert.Repair;
 using CarExpert.Surface;
 using UnityEngine;
@@ -89,6 +90,8 @@ namespace CarExpert.Tools
             base.Update();
         }
 
+        protected override bool HasSupply => Supplies.Has(Supply.CarPaint);
+
         protected override SurfaceBrush GetBrush(out Color particleColor)
         {
             particleColor = Current.color;
@@ -113,14 +116,18 @@ namespace CarExpert.Tools
             var spot = RustRepairSpot.Find(hit);
             if (spot != null && spot.CurrentStage != RustRepairSpot.Stage.Repaired)
             {
-                if (spot.CanPaint) spot.Paint(hit.point, brush.RadiusMeters, paintRate, deltaTime, Current.color);
+                if (!spot.CanPaint) return;
+                spot.Paint(hit.point, brush.RadiusMeters, paintRate, deltaTime, Current.color);
+                Supplies.Use(Supply.CarPaint, deltaTime);
                 return;
             }
+            if (CarSurface.FromCollider(hit.collider) != null) Supplies.Use(Supply.CarPaint, deltaTime);
             base.OnSprayHit(hit, brush, deltaTime);
         }
 
         public override void DrawCenterHud(float cx, float cy)
         {
+            if (!HasSupply) Supplies.DrawEmpty(cx, cy, Supply.CarPaint);
             if (!HasAim) return;
             var spot = RustRepairSpot.Find(AimHit);
             if (spot == null) return;
@@ -137,7 +144,7 @@ namespace CarExpert.Tools
             GUI.DrawTexture(new Rect(area.x, area.y + 4f, 16f, 16f), Texture2D.whiteTexture);
             GUI.color = prev;
             GUI.Label(new Rect(area.x + 22f, area.y, area.width - 22f, area.height),
-                $"Color: {Current.name} ({_index + 1}/{Palette.Length})   Size: {CurrentRadius * 100f:F0} cm   [{nextColorKey} / Shift+{nextColorKey}] color   [wheel] size   [LMB] spray");
+                $"{Supplies.Left(Supply.CarPaint)}Color: {Current.name} ({_index + 1}/{Palette.Length})   Size: {CurrentRadius * 100f:F0} cm   [{nextColorKey} / Shift+{nextColorKey}] color   [wheel] size   [LMB] spray");
         }
     }
 }

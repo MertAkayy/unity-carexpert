@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using CarExpert.Economy;
 using CarExpert.Painting;
 using CarExpert.Player;
 using UnityEngine;
@@ -139,7 +140,7 @@ namespace CarExpert.Tools
             _wallDirty = wall != null && Cleanup.AbandonedGarage.IsDirty(hit); // paint doesn't stick to dirt
             if (_wallDirty) wall = null;
             _aimOnWall = wall != null;
-            bool painting = locked && mouse != null && mouse.leftButton.isPressed && wall != null;
+            bool painting = locked && mouse != null && mouse.leftButton.isPressed && wall != null && Supplies.Has(Supply.WallPaint);
 
             if (!painting) { Lift(); return; }
 
@@ -171,12 +172,14 @@ namespace CarExpert.Tools
                 Lift();
                 _stroke = PaintableWall.BeginStroke();
                 wall.Stroke(_stroke, point, normal, width, color);
+                Supplies.Use(Supply.WallPaint, width * width * 0.28f);
                 Splash(wall, wallCollider, point, normal, Random.Range(dropsOnContact.x, dropsOnContact.y + 1), 1f);
             }
             else
             {
                 Vector3 delta = point - _lastPoint;
                 float dist = delta.magnitude;
+                Supplies.Use(Supply.WallPaint, dist * width);
                 float spacing = Mathf.Max(0.004f, width * 0.08f);
                 int steps = Mathf.Max(1, Mathf.CeilToInt(dist / spacing));
                 for (int i = 1; i <= steps; i++)
@@ -400,7 +403,7 @@ namespace CarExpert.Tools
             GUI.DrawTexture(new Rect(area.x, area.y + 4f, 16f, 16f), Texture2D.whiteTexture);
             GUI.color = prev;
             GUI.Label(new Rect(area.x + 22f, area.y, area.width - 22f, area.height),
-                $"Roller #{ColorUtility.ToHtmlStringRGB(color)}   Size: {width * 100f:F0} cm   [{colorKey}] colour   [wheel] size   [LMB hold] roll on wall");
+                $"{Supplies.Left(Supply.WallPaint)}Roller #{ColorUtility.ToHtmlStringRGB(color)}   Size: {width * 100f:F0} cm   [{colorKey}] colour   [wheel] size   [LMB hold] roll on wall");
         }
 
         private bool _wallDirty;
@@ -408,6 +411,7 @@ namespace CarExpert.Tools
 
         public override void DrawCenterHud(float cx, float cy)
         {
+            if (!Supplies.Has(Supply.WallPaint)) Supplies.DrawEmpty(cx, cy, Supply.WallPaint);
             if (_wallDirty)
             {
                 _hint ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontSize = 18, fontStyle = FontStyle.Bold };

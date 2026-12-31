@@ -1,4 +1,5 @@
 using CarExpert.Customization;
+using CarExpert.Economy;
 using CarExpert.Repair;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -25,6 +26,7 @@ namespace CarExpert.Tools
         private bool _peeling;
         private float _progress;
         private string _message;
+        private bool _empty;
         private MaterialPropertyBlock _sheetBlock;
 
         public TintLevel Current => CarFilms.Tints[_level];
@@ -60,6 +62,7 @@ namespace CarExpert.Tools
             _glass = hasAim ? aim.collider.GetComponent<Renderer>() : null;
             _films = _glass != null ? CarFilms.For(_glass) : null;
             _message = null;
+            _empty = false;
             if (_films != null && !_films.IsTintable(_glass)) _films = null;
 
             bool lmb = locked && mouse != null && mouse.leftButton.isPressed;
@@ -74,10 +77,11 @@ namespace CarExpert.Tools
                     _message = "Already tinted. Hold [RMB] to peel it first.";
                     return;
                 }
+                if (!Supplies.Has(Supply.Tint, 1f)) { _empty = true; return; }
                 _working = _glass;
                 _peeling = false;
                 _progress = _films.TintStep(_glass, _level, Time.deltaTime);
-                if (_progress >= 1f) _working = null;
+                if (_progress >= 1f) { _working = null; Supplies.Use(Supply.Tint, 1f); }
             }
             else if (rmb && !lmb)
             {
@@ -116,11 +120,12 @@ namespace CarExpert.Tools
 
         public override void DrawHud(Rect area)
         {
-            GUI.Label(area, $"Tint: {Current.name}   [{nextLevelKey} / Shift+{nextLevelKey}] darkness   [LMB hold] tint window   [RMB hold] peel");
+            GUI.Label(area, $"{Supplies.Left(Supply.Tint)}Tint: {Current.name}   [{nextLevelKey} / Shift+{nextLevelKey}] darkness   [LMB hold] tint window   [RMB hold] peel");
         }
 
         public override void DrawCenterHud(float cx, float cy)
         {
+            if (_empty) Supplies.DrawEmpty(cx, cy, Supply.Tint);
             if (_message != null) { RustRepairSpot.DrawBar(cx, cy, _message, 0f, Color.gray); return; }
             if (_films == null || _glass == null) return;
             string label = CarFilms.PartLabel(_glass.name);

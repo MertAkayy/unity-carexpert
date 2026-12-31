@@ -1,7 +1,10 @@
 using System.Collections.Generic;
+using System.IO;
 using CarExpert.Driving;
+using CarExpert.Hud;
 using CarExpert.Placement;
 using CarExpert.Player;
+using CarExpert.Saving;
 using CarExpert.Surface;
 using UnityEngine;
 
@@ -15,7 +18,7 @@ namespace CarExpert.Cleanup
     /// remove it to start tidy. It only changes things in Play mode: the scene keeps its tidy layout.
     /// </summary>
     [DisallowMultipleComponent]
-    public class AbandonedGarage : MonoBehaviour
+    public class AbandonedGarage : MonoBehaviour, ITaskList
     {
         [Header("Dirt")]
         [SerializeField] private bool dirtyWallsAndFloor = true;
@@ -50,6 +53,11 @@ namespace CarExpert.Cleanup
         private float _floorClean = 1f, _wallsClean = 1f, _nextCount, _doneAt = -1f;
         private bool _started, _floorDone, _wallsDone;
         private int _tidied, _binned;
+        private readonly List<string> _trashKinds = new(); // which one of the scene each piece of _trash is a copy of
+
+        public enum Step { Prop, Trash, Floor, Walls, All }
+        /// <summary>Something got done, and how many of them.</summary>
+        public static event System.Action<Step, int> Progress;
         private GUIStyle _title, _line;
 
         public float FloorClean => _floorClean;
@@ -59,12 +67,23 @@ namespace CarExpert.Cleanup
         public int TrashGone => _binned;
         public int TrashTotal => _trash.Count;
         public bool IsDone => _doneAt >= 0f;
+        public bool HasStarted => _started;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => _active = null;
 
-        private void OnEnable() => _active = this;
-        private void OnDisable() { if (_active == this) _active = null; }
+        private void OnEnable()
+        {
+            _active = this;
+            TaskBoard.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            if (_active == this) _active = null;
+            TaskBoard.Remove(this);
+        }
+
         private void OnDestroy() => _grime?.Dispose();
 
         // Start, not OnEnable: coming back from a test drive switches the garage on again and must not mess it up again
@@ -89,6 +108,14 @@ namespace CarExpert.Cleanup
             GarageArea.CoverRoom(room.Inside); // an area drawn too small would keep props away from the walls
             _floor = room.MakeArea(room.Floor);
             _walls = room.MakeArea(room.Walls);
+            if (SaveGame.WillLoad(SaveGame.GarageProgress)) { GarageArea.CoverPlacedItems(); return; } // SaveGame goes on with Load
+            Begin();
+        }
+
+        /// <summary>A new, messy garage.</summary>
+        internal void Begin()
+        {
+            if (_grime == null || _started) return;
             if (throwPropsAround) ThrowPropsAround();
             AddTrash();
             if (!dirtyWallsAndFloor) { _grime.FinishAll(); _floorDone = _wallsDone = true; }
@@ -247,6 +274,7 @@ namespace CarExpert.Cleanup
                     var copy = Instantiate(kind, pos, rot);
                     copy.name = kind.name;
                     _trash.Add(copy);
+                    _trashKinds.Add(SaveGame.KeyOf(kind));
                     Physics.SyncTransforms();
                     break;
                 }
@@ -317,30 +345,103 @@ namespace CarExpert.Cleanup
             if (!_floorDone)
             {
                 _floorClean = _grime.Check(_floor);
-                if (_floorClean >= doneAtShare) { _grime.Finish(_floor); _floorDone = true; }
+                if (_floorClean >= doneAtShare) { _grime.Finish(_floor); _floorDone = true; Progress?.Invoke(Step.Floor, 1); }
             }
             if (!_wallsDone)
             {
                 _wallsClean = _grime.Check(_walls);
-                if (_wallsClean >= doneAtShare) { _grime.Finish(_walls); _wallsDone = true; }
+                if (_wallsClean >= doneAtShare) { _grime.Finish(_walls); _wallsDone = true; Progress?.Invoke(Step.Walls, 1); }
             }
             if (_floorDone) _floorClean = 1f;
             if (_wallsDone) _wallsClean = 1f;
+            int tidied = _tidied, binned = _binned;
             _tidied = 0;
             foreach (var item in _messy) if (item == null || !item.IsMessy) _tidied++;
             _binned = 0;
             foreach (var t in _trash) if (t == null) _binned++;
+            if (_tidied > tidied) Progress?.Invoke(Step.Prop, _tidied - tidied);
+            if (_binned > binned) Progress?.Invoke(Step.Trash, _binned - binned);
 
             if (_doneAt < 0f && _floorDone && _wallsDone && _tidied == _messy.Count && _binned == _trash.Count)
             {
                 _doneAt = Time.time;
                 _grime.FadeAll(); // the ceiling too
+                Progress?.Invoke(Step.All, 1);
             }
         }
 
+        // ------------------------------------------------------------------ saved game
+
+        internal RoomGrime Dirt => _grime;
+
+        internal void Save(BinaryWriter w)
+        {
+            w.Write(IsDone);
+            w.Write(_floorDone);
+            w.Write(_wallsDone);
+            w.Write(_messy.Count);
+            foreach (var item in _messy) w.Write(SaveGame.KeyOf(item) ?? "");
+            w.Write(_trash.Count);
+            for (int i = 0; i < _trash.Count; i++)
+            {
+                w.Write(_trashKinds[i] ?? "");
+                SaveGame.WriteTrash(w, _trash[i]);
+            }
+        }
+
+        /// <summary>Goes on where the saved game was (the props are put in their places by <see cref="SaveGame"/>).</summary>
+        internal void Load(BinaryReader r, BinaryReader dirt)
+        {
+            if (_grime == null || _started) return;
+            bool done = r.ReadBoolean();
+            _floorDone = r.ReadBoolean();
+            _wallsDone = r.ReadBoolean();
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++) _messy.Add(SaveGame.Find<PlaceableItem>(r.ReadString()));
+            n = r.ReadInt32();
+            for (int i = 0; i < n; i++)
+            {
+                string kind = r.ReadString();
+                _trashKinds.Add(kind);
+                _trash.Add(SaveGame.ReadTrash(r, () =>
+                {
+                    var from = SaveGame.Find<TrashItem>(kind);
+                    if (from == null) return null;
+                    var copy = Instantiate(from, from.transform.position, from.Upright);
+                    copy.name = from.name;
+                    return copy;
+                }));
+            }
+            if (done) { _doneAt = 0f; _grime.FinishAll(); }
+            else if (dirt == null || !_grime.Load(dirt)) Debug.LogWarning("[CarExpert] The garage has changed since the game was saved: its walls and floor are dirty again.", this);
+            else
+            {
+                if (_floorDone) { _grime.Check(_floor); _grime.Finish(_floor); }
+                if (_wallsDone) { _grime.Check(_walls); _grime.Finish(_walls); }
+            }
+            // what is done already isn't news
+            foreach (var item in _messy) if (item == null || !item.IsMessy) _tidied++;
+            foreach (var t in _trash) if (t == null) _binned++;
+            _started = true;
+            Count();
+        }
+
+        public string TaskTitle => "Clean up the garage";
+        public int TaskOrder => 0;
+
+        public void GetTasks(List<TaskLine> lines)
+        {
+            if (!showChecklist || !_started) return;
+            lines.Add(new TaskLine("Wash the floor", _floorDone, $"{Mathf.FloorToInt(_floorClean * 100f)}%", _floorClean));
+            lines.Add(new TaskLine("Wash the walls", _wallsDone, $"{Mathf.FloorToInt(_wallsClean * 100f)}%", _wallsClean));
+            if (_messy.Count > 0) lines.Add(new TaskLine("Put things in place", _tidied == _messy.Count, $"{_tidied} / {_messy.Count}", (float)_tidied / _messy.Count));
+            if (_trash.Count > 0) lines.Add(new TaskLine("Trash into the skip", _binned == _trash.Count, $"{_binned} / {_trash.Count}", (float)_binned / _trash.Count));
+        }
+
+        // a scene without the task widget
         private void OnGUI()
         {
-            if (!showChecklist || !_started || Cursor.lockState != CursorLockMode.Locked || TestDriveSession.IsDriving) return;
+            if (GameHud.Current != null || !showChecklist || !_started || Cursor.lockState != CursorLockMode.Locked || TestDriveSession.IsDriving) return;
             if (IsDone && Time.time > _doneAt + 8f) return;
             _title ??= new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold };
             _line ??= new GUIStyle(GUI.skin.label) { fontSize = 14 };

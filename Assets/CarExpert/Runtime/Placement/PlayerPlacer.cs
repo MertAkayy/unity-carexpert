@@ -10,9 +10,9 @@ using UnityEngine.InputSystem;
 namespace CarExpert.Placement
 {
     /// <summary>
-    /// Moves a <see cref="PlaceableItem"/>: the item goes where the player aims, resting on the floor or a surface
-    /// (aim at a wall and it stands against it), tinted green if it fits there and red if not. It fits when it
-    /// touches nothing and stays inside the <see cref="GarageArea"/>. Things standing on it (a PC on a desk) move
+    /// Moves a <see cref="PlaceableItem"/>: the item follows the player's aim over the floor or a surface, tinted green
+    /// if it fits there and red if not. It never jumps to another place by itself. It fits when it touches nothing
+    /// and stays inside the <see cref="GarageArea"/>. Things standing on it (a PC on a desk) move
     /// with it. E / left click puts it down (only if it fits), mouse wheel turns it, R turns it 90°, right click
     /// puts it back where it was. Added to the player automatically.
     /// </summary>
@@ -23,14 +23,14 @@ namespace CarExpert.Placement
         [SerializeField] private float reach = 4.5f;
         [Tooltip("Degrees per mouse wheel step.")]
         [SerializeField] private float rotateStep = 15f;
-        [SerializeField] private Color fitColor = new(0.25f, 1f, 0.35f, 0.4f);
-        [SerializeField] private Color blockedColor = new(1f, 0.2f, 0.15f, 0.5f);
+        [SerializeField] private Color fitColor = new(0.25f, 1f, 0.35f, 0.5f);
+        [SerializeField] private Color blockedColor = new(1f, 0.2f, 0.15f, 0.6f);
 
         /// <summary>Surfaces flatter than this (normal.y) can hold an item.</summary>
         private const float FlatSurface = 0.7f;
         /// <summary>The fit test box is this much smaller on each side, and lifted this much off the surface it rests on.</summary>
         private const float Skin = 0.02f;
-        private const float WallGap = 0.003f; // metres between a wall and what stands against it
+        private const float FollowSpeed = 22f; // per second: how fast it glides after the aim
 
         /// <summary>The player who is moving something right now (null if nobody).</summary>
         public static PlayerPlacer Active { get; private set; }
@@ -62,12 +62,12 @@ namespace CarExpert.Placement
         private Collider _playerCollider;
         private float _yaw;
         private int _beginFrame;
-        private bool _fits, _hasPose;
+        private bool _fits;
         private string _reason = "";
         private float _flashUntil;
-        private Vector3 _pos;
-        private Collider _lastBlocker;
-        private Quaternion _rot;
+        private Vector3 _pos, _shownPos; // where it would be put, and where it is seen on its way there
+        private Quaternion _rot, _shownRot;
+        private float _footprint; // m² of floor the item covers
         private GUIStyle _style;
 
         public PlaceableItem Item => _moved.Count > 0 ? _moved[0].Item : null;
@@ -114,14 +114,15 @@ namespace CarExpert.Placement
             }
 
             _yaw = Straighten(item.IsTipped ? item.Upright : item.transform.rotation, GarageArea.YawAt(item.transform.position));
-            _hasPose = false;
+            _pos = _shownPos = item.transform.position;
+            _rot = _shownRot = item.transform.rotation;
             _beginFrame = Time.frameCount;
             Active = this;
         }
 
         /// <summary>
         /// The smallest turn that puts something straight along the garage's walls. However crooked it stood, it starts
-        /// straight and the turning steps count from there, so it can always stand flush against a wall.
+        /// straight and the turning steps count from there, so it can always be put along a wall.
         /// </summary>
         private static float Straighten(Quaternion rotation, float garageYaw)
         {
@@ -234,8 +235,21 @@ namespace CarExpert.Placement
 
         private void Place()
         {
+            Show(_pos, _rot);
             foreach (var m in _moved) if (m.Item != null) m.Item.MarkPlaced();
             End();
+        }
+
+        internal static bool Moves(Transform t) => Active != null && Active.IsMoved(t);
+
+        /// <summary>Where something stands; for what is being moved right now, where it stood before.</summary>
+        internal static void RestingPose(Transform t, out Vector3 position, out Quaternion rotation)
+        {
+            position = t.position;
+            rotation = t.rotation;
+            if (Active == null) return;
+            foreach (var m in Active._moved)
+                if (m.T == t) { position = m.StartPos; rotation = m.StartRot; return; }
         }
 
         /// <summary>Puts everything back where it was.</summary>
@@ -320,128 +334,63 @@ namespace CarExpert.Placement
             }
             var bottom = new Vector3((min.x + max.x) * 0.5f, min.y, (min.z + max.z) * 0.5f);
 
-            if (FindSpot(max - min, out var spot, out string reason))
+            _rot = rot;
+            _footprint = (max.x - min.x) * (max.z - min.z);
+            if (FindSpot(out var spot))
             {
-                _rot = rot;
-                _hasPose = true;
-                _fits = FitNear(spot, bottom, out reason);
+                _pos = spot - bottom;
+                _fits = Check(out _reason);
             }
             else
             {
-                if (!_hasPose) { _pos = main.StartPos; _rot = main.StartRot; _hasPose = true; }
                 _fits = false;
+                _reason = "Aim at the floor or a surface";
             }
-            _reason = _fits ? "" : reason;
 
-            // show it there (with whatever stands on it)
-            var delta = _rot * Quaternion.Inverse(main.StartRot);
+            float t = 1f - Mathf.Exp(-FollowSpeed * Time.deltaTime);
+            _shownPos = Vector3.Lerp(_shownPos, _pos, t);
+            _shownRot = Quaternion.Slerp(_shownRot, _rot, t);
+            Show(_shownPos, _shownRot);
             foreach (var m in _moved)
             {
                 if (m.T == null) continue;
-                m.T.SetPositionAndRotation(_pos + delta * (m.StartPos - main.StartPos), delta * m.StartRot);
                 m.Block.SetColor(ColorId, _fits ? fitColor : blockedColor);
                 foreach (var g in m.Ghosts) if (g != null) g.SetPropertyBlock(m.Block);
                 foreach (var r in m.Renderers) RendererOverlays.RefreshBlocks(r, this);
             }
         }
 
+        /// <summary>Moves the item there, with whatever stands on it.</summary>
+        private void Show(Vector3 position, Quaternion rotation)
+        {
+            var main = _moved[0];
+            var delta = rotation * Quaternion.Inverse(main.StartRot);
+            foreach (var m in _moved)
+                if (m.T != null) m.T.SetPositionAndRotation(position + delta * (m.StartPos - main.StartPos), delta * m.StartRot);
+        }
+
         /// <summary>
-        /// Puts the item at <paramref name="spot"/>, or if it doesn't fit there, at the nearest free place close by:
-        /// a little to a side, or further away from the player (a big item aimed at the floor in front of the player
-        /// would stand on the player). It has to stand on the same surface there.
+        /// The point the middle of the item's foot goes to: exactly where the player aims. Aiming at a wall, at the side of
+        /// something, up or far away: the floor (or surface) right below that point, so it keeps following the aim.
+        /// The aim goes through smaller loose things: a cabinet doesn't climb on a gas can, it turns red next to it.
         /// </summary>
-        private bool FitNear(Vector3 spot, Vector3 bottom, out string reason)
+        private bool FindSpot(out Vector3 spot)
         {
-            _pos = spot - bottom;
-            if (Check(out reason)) return true;
-            string first = reason;
-            // if nothing fits, show it at the nearest place that isn't on the player, saying what's in the way there
-            Vector3? shown = _lastBlocker != _playerCollider ? _pos : null;
-
-            var fwd = _camera.transform.forward;
-            fwd.y = 0f;
-            if (fwd.sqrMagnitude < 1e-4f) fwd = _camera.transform.up;
-            fwd.y = 0f;
-            fwd.Normalize();
-            var right = Vector3.Cross(Vector3.up, fwd);
-
-            if (_offsets.Count == 0) BuildOffsets();
-            foreach (var o in _offsets)
+            var ray = new Ray(_camera.transform.position, _camera.transform.forward);
+            var from = ray.GetPoint(reach);
+            if (Raycast(ray, reach, out var hit))
             {
-                var at = spot + right * o.x + fwd * o.y;
-                if (!StandsAt(at, spot.y)) continue;
-                _pos = at - bottom;
-                if (Check(out reason)) return true;
-                if (shown == null && _lastBlocker != _playerCollider)
+                if (hit.normal.y >= FlatSurface)
                 {
-                    shown = _pos;
-                    first = reason;
+                    spot = VisibleSurface(hit, ray.origin);
+                    return true;
                 }
+                from = hit.point + hit.normal * 0.02f;
             }
-            _pos = shown ?? spot - bottom;
-            reason = first;
-            return false;
-        }
-
-        /// <summary>Side / forward offsets (m) to try, nearest first: up to 0.45 to a side, up to 2.1 away from the player.</summary>
-        private static void BuildOffsets()
-        {
-            for (int f = 0; f <= 14; f++)
-            for (int r = 0; r <= 3; r++)
-            for (int d = 0; d < (r == 0 ? 1 : 8); d++)
-            {
-                if (f == 0 && r == 0) continue;
-                float a = d * Mathf.PI / 4f;
-                var o = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * (r * 0.15f) + new Vector2(0f, f * 0.15f);
-                _offsets.Add(o);
-            }
-            _offsets.Sort((a, b) => a.sqrMagnitude.CompareTo(b.sqrMagnitude));
-        }
-
-        private static readonly List<Vector2> _offsets = new();
-
-        /// <summary>Is there a surface at about <paramref name="height"/> under <paramref name="at"/>?</summary>
-        private bool StandsAt(Vector3 at, float height)
-        {
-            var from = new Vector3(at.x, height + 0.1f, at.z);
-            if (!Raycast(new Ray(from, Vector3.down), 0.4f, out var hit) || hit.normal.y < FlatSurface) return false;
-            return hit.point.y > height - 0.25f && hit.point.y < height + 0.06f;
-        }
-
-        /// <summary>The point on a surface the bottom of the item goes to.</summary>
-        private bool FindSpot(Vector3 size, out Vector3 spot, out string reason)
-        {
             spot = default;
-            var cam = _camera.transform;
-            if (!Raycast(new Ray(cam.position, cam.forward), reach, out var hit))
-            {
-                reason = "Too far: aim at the floor or a surface";
-                return false;
-            }
-            if (hit.normal.y >= FlatSurface)
-            {
-                spot = VisibleSurface(hit, cam.position);
-                reason = "";
-                return true;
-            }
-            if (hit.normal.y <= -0.3f)
-            {
-                reason = "Aim at the floor or a surface";
-                return false;
-            }
-
-            // a wall or the side of something: stand it against it, on what's below
-            var n = new Vector3(hit.normal.x, 0f, hit.normal.z).normalized;
-            float away = Mathf.Abs(n.x) * size.x * 0.5f + Mathf.Abs(n.z) * size.z * 0.5f + WallGap;
-            var from = hit.point + n * away + Vector3.up * 0.05f;
-            if (Raycast(new Ray(from, Vector3.down), 4f, out var down) && down.normal.y >= FlatSurface)
-            {
-                spot = VisibleSurface(down, from);
-                reason = "";
-                return true;
-            }
-            reason = "Aim at the floor or a surface";
-            return false;
+            if (!Raycast(new Ray(from, Vector3.down), 10f, out var below) || below.normal.y < FlatSurface) return false;
+            spot = VisibleSurface(below, from);
+            return true;
         }
 
         /// <summary>
@@ -465,15 +414,24 @@ namespace CarExpert.Placement
             for (int i = 0; i < n; i++)
             {
                 if (_hits[i].collider.transform.IsChildOf(transform)) continue;
-                if (_hits[i].distance < best) { best = _hits[i].distance; hit = _hits[i]; }
+                if (_hits[i].distance < best && !IsTooSmall(_hits[i].collider)) { best = _hits[i].distance; hit = _hits[i]; }
             }
             return best < float.MaxValue;
+        }
+
+        /// <summary>A loose thing that is clearly smaller than the moved item, so the item can't stand on it.</summary>
+        private bool IsTooSmall(Collider c)
+        {
+            Bounds b;
+            if (c.GetComponentInParent<PlaceableItem>() is { } item) b = item.WorldBounds();
+            else if (c.GetComponentInParent<TrashItem>() is { } trash) b = trash.WorldBounds();
+            else return false;
+            return b.size.x * b.size.z < _footprint * 0.75f;
         }
 
         /// <summary>At the current pose: inside the garage and touching nothing?</summary>
         private bool Check(out string reason)
         {
-            _lastBlocker = null;
             var main = _moved[0];
             var delta = _rot * Quaternion.Inverse(main.StartRot);
             _corners.Clear();
@@ -494,7 +452,6 @@ namespace CarExpert.Placement
                 var mat = Matrix4x4.TRS(_pos + delta * (m.StartPos - main.StartPos), rot, m.T.lossyScale);
                 var blocked = Blocked(mat, rot, m.LocalBounds);
                 if (blocked == null) continue;
-                _lastBlocker = blocked;
                 reason = blocked == _playerCollider
                     ? "Doesn't fit here: you are in the way"
                     : $"Doesn't fit here: it touches {PlaceableItem.PrettyName(blocked.name)}";
@@ -543,12 +500,8 @@ namespace CarExpert.Placement
             float cx = Screen.width * 0.5f, cy = Screen.height * 0.5f;
             Label(new Rect(cx - 350f, cy + 30f, 700f, 30f),
                 $"[E]  Place {Item.DisplayName}    [Wheel / R]  Turn    [RMB]  Put back", Color.white);
-            if (!_fits && _reason.Length > 0)
-            {
-                bool flash = Time.time < _flashUntil;
-                Label(new Rect(cx - 350f, cy + 58f, 700f, 30f), _reason,
-                    flash ? new Color(1f, 0.25f, 0.2f) : new Color(1f, 0.55f, 0.5f));
-            }
+            // red says it doesn't fit; why only when the player tries anyway
+            if (!_fits && Time.time < _flashUntil) Label(new Rect(cx - 350f, cy + 58f, 700f, 30f), _reason, new Color(1f, 0.4f, 0.35f));
         }
 
         private void Label(Rect rect, string text, Color color)

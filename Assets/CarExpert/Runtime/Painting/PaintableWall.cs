@@ -1,5 +1,7 @@
 using System.Collections.Generic;
+using System.IO;
 using CarExpert.Core;
+using CarExpert.Saving;
 using CarExpert.Surface;
 using UnityEngine;
 
@@ -71,6 +73,7 @@ namespace CarExpert.Painting
             public float[] BaseCover;
 
             public bool Changed, WetChanged, AnyWet;
+            public int Version; // goes up with every change
             public MaterialPropertyBlock Block;
         }
 
@@ -412,7 +415,7 @@ namespace CarExpert.Painting
                 if (s <= 0.002f) continue;
                 any |= PaintTexel(f, y * f.W + x, s, strokeId, cr, cg, cb);
             }
-            if (any) f.Changed = true;
+            if (any) { f.Changed = true; f.Version++; }
         }
 
         private static bool PaintTexel(Face f, int i, float s, int strokeId, float cr, float cg, float cb)
@@ -468,7 +471,56 @@ namespace CarExpert.Painting
                 System.Array.Clear(f.WetPixels, 0, f.WetPixels.Length);
                 f.AnyWet = false;
                 f.Changed = f.WetChanged = true;
+                f.Version++;
             }
+        }
+
+        // ------------------------------------------------------------------ saved game
+
+        internal int FaceCount => _faces.Count;
+        internal int FaceVersion(int i) => _faces[i].Version;
+
+        internal void SaveFace(int i, BinaryWriter w)
+        {
+            var f = _faces[i];
+            w.Write(_autoAdded);
+            w.Write(f.N);
+            w.Write(f.D);
+            w.Write(f.W);
+            w.Write(f.H);
+            w.Write(f.Rgb);
+            int n = f.W * f.H;
+            var cover = new byte[n];
+            for (int k = 0; k < n; k++) cover[k] = f.Pixels[k * 4 + 3];
+            w.Write(cover);
+        }
+
+        /// <summary>Paints a face of <paramref name="on"/> like it was saved (dry).</summary>
+        internal static void LoadFace(GameObject on, BinaryReader r)
+        {
+            bool auto = r.ReadBoolean();
+            Vector3 normal = r.ReadVector3();
+            float distance = r.ReadSingle();
+            int width = r.ReadInt32(), height = r.ReadInt32(), n = width * height;
+            if (!on.TryGetComponent<PaintableWall>(out var wall))
+            {
+                wall = on.AddComponent<PaintableWall>();
+                wall._autoAdded = auto;
+            }
+            if (!wall.IsReady) return;
+            var f = wall.FaceAt(normal * distance, normal);
+            if (f == null || f.W != width || f.H != height) return;
+            r.Read(f.Rgb, 0, n * 3);
+            var cover = r.ReadBytes(n);
+            for (int i = 0; i < n; i++)
+            {
+                float c = cover[i] / 255f;
+                f.Cover[i] = c;
+                for (int k = 0; k < 3; k++) f.Pixels[i * 4 + k] = (byte)(f.Rgb[i * 3 + k] * c + 0.5f);
+                f.Pixels[i * 4 + 3] = cover[i];
+            }
+            f.Changed = true;
+            f.Version++;
         }
 
         private void LateUpdate()

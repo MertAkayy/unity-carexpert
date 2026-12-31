@@ -17,9 +17,10 @@ namespace CarExpert.Town
         [SerializeField, HideInInspector] private Vector3 origin;
         [SerializeField, HideInInspector] private float cell = TownCell; // metres
 
-        private byte[] _cells, _tight;
-        private int[] _from, _stamp, _heap, _area;
-        private float[] _cost, _rank;
+        // not kept when the editor compiles: they would come back empty
+        [System.NonSerialized] private byte[] _cells, _tight;
+        [System.NonSerialized] private int[] _from, _stamp, _heap, _area;
+        [System.NonSerialized] private float[] _cost, _rank;
         private int _round, _heapCount;
         private readonly List<int> _places = new(); // cells people can start from and walk to
 

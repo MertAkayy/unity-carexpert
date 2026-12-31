@@ -36,6 +36,7 @@ namespace CarExpert.Placement
 
         private void OnEnable() => All.Add(this);
         private void OnDisable() => All.Remove(this);
+        private void OnDestroy() => _covered = false; // a new game loads the scene again
 
         public bool Contains(Vector3 world, float margin = 0.01f)
         {

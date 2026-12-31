@@ -106,15 +106,15 @@ namespace CarExpert.Town
             _spineRest = Quaternion.Inverse(body.rotation) * _spine.rotation;
             _headRest = Quaternion.Inverse(body.rotation) * Quaternion.AngleAxis(6f, body.right) * _head.rotation;
             Steer(0f);
-            if (roof < 9f) Brighten();
+            if (roof < 9f) Brighten(_renderers);
             return true;
         }
 
         /// <summary>It is dark under a roof: without this you only see a shadow through the window.</summary>
-        private void Brighten()
+        internal static void Brighten(Renderer[] renderers)
         {
             var light = new MaterialPropertyBlock();
-            foreach (var r in _renderers)
+            foreach (var r in renderers)
             {
                 if (r.sharedMaterial == null) continue;
                 foreach (var id in new[] { "_BaseColor", "_Color" })
@@ -125,7 +125,7 @@ namespace CarExpert.Town
 
         private static Vector3 Abs(Vector3 v) => new(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
 
-        private static void Aim(Transform bone, Transform child, Vector3 to) =>
+        internal static void Aim(Transform bone, Transform child, Vector3 to) =>
             bone.rotation = Quaternion.FromToRotation(child.position - bone.position, to) * bone.rotation;
 
         private void LateUpdate()
@@ -160,14 +160,13 @@ namespace CarExpert.Town
             {
                 float at = (i == 0 ? -68f : 68f) + Mathf.Clamp(degrees, -50f, 50f); // a quarter to three
                 Vector3 rim = _wheelCentre + Quaternion.AngleAxis(-at, _wheelAxis) * up * _wheelRadius + _wheelAxis * 0.03f;
-                Reach(i, body.TransformPoint(rim), body.TransformDirection(new Vector3(i == 0 ? -0.55f : 0.55f, -1f, -0.2f)));
+                Reach(_upper[i], _lower[i], _hand[i], body.TransformPoint(rim), body.TransformDirection(new Vector3(i == 0 ? -0.55f : 0.55f, -1f, -0.2f)));
             }
         }
 
         /// <summary>Two bones and a target: the elbow bends to where <paramref name="elbow"/> points.</summary>
-        private void Reach(int i, Vector3 target, Vector3 elbow)
+        internal static void Reach(Transform upper, Transform lower, Transform hand, Vector3 target, Vector3 elbow)
         {
-            Transform upper = _upper[i], lower = _lower[i], hand = _hand[i];
             float a = (lower.position - upper.position).magnitude, b = (hand.position - lower.position).magnitude;
             Vector3 to = target - upper.position;
             // the wrist is a little before the rim, so the fingers are on it
